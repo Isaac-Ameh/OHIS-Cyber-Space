@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { UserButton } from '@clerk/clerk-react';
 import { ArrowUpRight, Mail, Menu, Phone, ShieldCheck, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { CATEGORY_SUMMARIES } from '../data/seed';
+import { useAppAuth } from '../context/AuthBridge';
 
 export function PublicHeader() {
   const { route, navigate } = useApp();
+  const { clerkConfigured, isSignedIn, openSignIn } = useAppAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems: { label: string; action: () => void; active?: boolean }[] = [
@@ -81,8 +83,17 @@ export function PublicHeader() {
           ))}
         </nav>
 
-        {/* Zone 3: Primary Action */}
+        {/* Zone 3: Primary Action & Account */}
         <div className="flex items-center gap-3 shrink-0">
+          {clerkConfigured && !isSignedIn && (
+            <button
+              type="button"
+              onClick={openSignIn}
+              className="hidden sm:inline-flex items-center justify-center px-3 py-2 rounded-[10px] text-sm font-semibold text-slate-700 hover:text-[#00668A] whitespace-nowrap shrink-0 transition-colors"
+            >
+              Sign In
+            </button>
+          )}
           <button
             type="button"
             onClick={() => navigate('request')}
@@ -91,6 +102,11 @@ export function PublicHeader() {
             <span>Start Request</span>
             <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
           </button>
+          {clerkConfigured && isSignedIn && (
+            <div className="hidden sm:flex items-center">
+              <UserButton />
+            </div>
+          )}
           <button
             type="button"
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
@@ -115,6 +131,18 @@ export function PublicHeader() {
               {item.label}
             </button>
           ))}
+          {clerkConfigured && !isSignedIn && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                openSignIn();
+              }}
+              className="mt-1 inline-flex items-center justify-center px-4 py-2.5 rounded-[10px] border border-slate-200 text-[#0B192C] text-sm font-semibold"
+            >
+              Sign In
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -133,7 +161,8 @@ export function PublicHeader() {
 }
 
 export function PublicFooter() {
-  const { navigate } = useApp();
+  const { navigate, categories } = useApp();
+  const activeCategories = categories.filter((c) => c.isActive !== false);
 
   return (
     <footer className="bg-[#0B192C] text-slate-300 border-t border-slate-800/80">
@@ -231,8 +260,8 @@ export function PublicFooter() {
               Service Categories
             </h3>
             <ul className="space-y-2.5 text-sm">
-              {CATEGORY_SUMMARIES.map((cat) => (
-                <li key={cat.name}>
+              {activeCategories.map((cat) => (
+                <li key={cat.id || cat.name}>
                   <button
                     type="button"
                     onClick={() => navigate('catalogue', { category: cat.name, searchQuery: '' })}
@@ -283,13 +312,6 @@ export function PublicFooter() {
                 className="block text-slate-300 hover:text-[#38BDF8] transition-colors"
               >
                 Message Support
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('admin-dashboard')}
-                className="block text-slate-400 hover:text-white transition-colors text-xs pt-1"
-              >
-                Administration Console
               </button>
             </div>
           </div>

@@ -6,28 +6,36 @@ import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
 import { formatNaira } from '../data/seed';
 
-const CATEGORIES = [
-  'All Categories',
-  'School & Educational',
-  'Online Applications',
-  'Typing & Documents',
-  'Graphics & Design',
-  'Web & Technology',
-  'Data & Research',
-  'Computer Assistance',
-  'Other Digital Services',
-];
-
 type SortKey = 'popular' | 'price-asc' | 'fastest';
 
 export function ServiceCataloguePage() {
-  const { services, searchQuery, setSearchQuery, selectedCategory, setSelectedCategory, navigate } =
-    useApp();
+  const {
+    categories,
+    services,
+    searchQuery,
+    setSearchQuery,
+    selectedCategory,
+    setSelectedCategory,
+    navigate,
+  } = useApp();
   const [sortBy, setSortBy] = useState<SortKey>('popular');
+
+  const categoryOptions = useMemo(() => {
+    const names = categories
+      .filter((c) => c.isActive !== false)
+      .map((c) => c.name);
+    for (const s of services) {
+      if (s.isActive !== false && !names.includes(s.category)) {
+        names.push(s.category);
+      }
+    }
+    return ['All Categories', ...names];
+  }, [categories, services]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = services.filter((srv) => {
+      if (srv.isActive === false) return false;
       const catMatch =
         selectedCategory === 'All Categories' || srv.category === selectedCategory;
       const textMatch =
@@ -104,7 +112,7 @@ export function ServiceCataloguePage() {
 
           {/* Interactive Category Filter Bar */}
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
-            {CATEGORIES.map((cat) => {
+            {categoryOptions.map((cat) => {
               const active = selectedCategory === cat;
               return (
                 <button

@@ -4,7 +4,7 @@ import type {
   OrderItem,
   PaymentReceipt,
   QuotationItem,
-  ServiceCategory,
+  ServiceCategoryItem,
   ServiceItem,
 } from './types';
 
@@ -28,85 +28,94 @@ export const ASSETS = {
   avatarAmina: '/src/assets/images/avatar_amina_1797875965952.jpg',
 };
 
-export const CATEGORY_SUMMARIES: {
-  name: ServiceCategory;
-  displayTitle: string;
-  description: string;
-  image: string;
-  imageAlt: string;
-  iconKey:
-    | 'school'
-    | 'how_to_reg'
-    | 'description'
-    | 'palette'
-    | 'globe'
-    | 'analytics'
-    | 'laptop'
-    | 'mail';
-}[] = [
+export const CATEGORY_SUMMARIES: ServiceCategoryItem[] = [
   {
+    id: 'cat-school',
     name: 'School & Educational',
     displayTitle: 'School and Educational Services',
     description: 'Academic formatting, project compilation, citations, and print-ready school submissions.',
     image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Students studying and working together on laptops in a bright workspace',
     iconKey: 'school',
+    sortOrder: 0,
+    isActive: true,
   },
   {
+    id: 'cat-applications',
     name: 'Online Applications',
     displayTitle: 'Online Applications and Registrations',
     description: 'Accurate exam portals, university forms, scholarships, and job applications.',
     image: 'https://images.unsplash.com/photo-1499750310107-5fef28a66643?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Clean laptop and desk setup for completing online applications and registrations',
     iconKey: 'how_to_reg',
+    sortOrder: 1,
+    isActive: true,
   },
   {
+    id: 'cat-documents',
     name: 'Typing & Documents',
     displayTitle: 'Typing and Document Services',
     description: 'ATS-ready CVs, cover letters, clean typesetting, and formatted reports.',
     image: 'https://images.unsplash.com/photo-1586281380349-632531db7ed4?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Professional workspace with documents and writing tools for document services',
     iconKey: 'description',
+    sortOrder: 2,
+    isActive: true,
   },
   {
+    id: 'cat-graphics',
     name: 'Graphics & Design',
     displayTitle: 'Graphics and Design',
     description: 'Event flyers, promotional banners, brand kits, and presentation visuals.',
     image: 'https://images.unsplash.com/photo-1561070791-2526d30994b5?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Creative graphic design workstation and layout planning desk',
     iconKey: 'palette',
+    sortOrder: 3,
+    isActive: true,
   },
   {
+    id: 'cat-web',
     name: 'Web & Technology',
     displayTitle: 'Web Development and Technology',
     description: 'Responsive personal, school, and business websites built for modern browsers.',
     image: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Modern web development laptop workstation displaying clean code',
     iconKey: 'globe',
+    sortOrder: 4,
+    isActive: true,
   },
   {
+    id: 'cat-data',
     name: 'Data & Research',
     displayTitle: 'Data and Research Services',
     description: 'Dataset cleaning, Python and Excel analysis, visual charts, and clear summaries.',
     image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Laptop displaying data charts and research analytics',
     iconKey: 'analytics',
+    sortOrder: 5,
+    isActive: true,
   },
   {
+    id: 'cat-computer',
     name: 'Computer Assistance',
     displayTitle: 'Computer Assistance',
     description: 'Guided remote troubleshooting, safe software installation, and system checkups.',
     image: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Specialist providing computer setup and software assistance on a laptop',
     iconKey: 'laptop',
+    sortOrder: 6,
+    isActive: true,
   },
   {
+    id: 'cat-other',
     name: 'Other Digital Services',
     displayTitle: 'Other Digital Services',
     description: 'Professional email configuration, PDF conversion, and everyday online errands.',
     image: 'https://images.unsplash.com/photo-1593642632559-0c6d3fc62b89?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Minimalist modern laptop desk representing everyday online digital assistance',
     iconKey: 'mail',
+    sortOrder: 7,
+    isActive: true,
   },
 ];
 

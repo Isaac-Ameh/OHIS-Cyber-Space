@@ -1,25 +1,36 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Check, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { CATEGORY_SUMMARIES, formatNaira } from '../data/seed';
+import { formatNaira } from '../data/seed';
 import type { ServiceCategory } from '../data/types';
 import { Reveal } from './Reveal';
 import { SafeImage } from './SafeImage';
+import { ServiceIcon } from './ServiceIcon';
 
 export function ServiceCategoriesSection() {
-  const { services, navigate } = useApp();
+  const { categories, services, navigate } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
+  const activeCategories = useMemo(
+    () => categories.filter((c) => c.isActive !== false),
+    [categories]
+  );
+
+  const activeServices = useMemo(
+    () => services.filter((srv) => srv.isActive !== false),
+    [services]
+  );
+
   const activeCategoryMeta = useMemo(
-    () => CATEGORY_SUMMARIES.find((c) => c.name === selectedCategory) ?? null,
-    [selectedCategory]
+    () => activeCategories.find((c) => c.name === selectedCategory) ?? null,
+    [activeCategories, selectedCategory]
   );
 
   const groupedServices = useMemo(() => {
     if (!selectedCategory) return [];
-    return services.filter((srv) => srv.category === selectedCategory);
-  }, [selectedCategory, services]);
+    return activeServices.filter((srv) => srv.category === selectedCategory);
+  }, [selectedCategory, activeServices]);
 
   const handleSelectCategory = (categoryName: ServiceCategory) => {
     if (selectedCategory === categoryName) {
@@ -57,10 +68,10 @@ export function ServiceCategoriesSection() {
 
         {/* Responsive Grid of Visually Rich Category Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
-          {CATEGORY_SUMMARIES.map((cat, idx) => {
+          {activeCategories.map((cat, idx) => {
             const isSelected = selectedCategory === cat.name;
             return (
-              <Reveal key={cat.name} delayMs={Math.min(idx * 45, 240)} className="flex">
+              <Reveal key={cat.id || cat.name} delayMs={Math.min(idx * 45, 240)} className="flex">
                 <button
                   type="button"
                   aria-expanded={isSelected}
@@ -73,12 +84,18 @@ export function ServiceCategoriesSection() {
                 >
                   {/* Consistent 16:10 Category Photograph with Gentle Hover Zoom & Refined Overlay */}
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 shrink-0">
-                    <SafeImage
-                      src={cat.image}
-                      alt={cat.imageAlt}
-                      className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
-                      fallbackLabel={cat.displayTitle}
-                    />
+                    {cat.image ? (
+                      <SafeImage
+                        src={cat.image}
+                        alt={cat.imageAlt}
+                        className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                        fallbackLabel={cat.displayTitle}
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#E0F2FE] via-[#F0F9FF] to-[#BAE6FD] flex items-center justify-center text-[#00668A]">
+                        <ServiceIcon iconKey={cat.iconKey} className="w-10 h-10 opacity-80" />
+                      </div>
+                    )}
                     <div
                       className={`absolute inset-0 transition-opacity duration-300 ${
                         isSelected
@@ -173,7 +190,27 @@ export function ServiceCategoriesSection() {
 
             {/* Services Listed Under This Category */}
             <div className="p-6 sm:p-8 divide-y divide-slate-200">
-              {groupedServices.map((srv) => (
+              {groupedServices.length === 0 ? (
+                <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="font-display text-lg font-bold text-[#0B192C]">
+                      Custom requests available in {activeCategoryMeta.displayTitle}
+                    </p>
+                    <p className="text-sm text-slate-600 mt-1">
+                      Submit your task details and our team will prepare a tailored quotation for you.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('request')}
+                    className="inline-flex items-center gap-1.5 self-start sm:self-auto px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] whitespace-nowrap"
+                  >
+                    <span>Start Custom Request</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                groupedServices.map((srv) => (
                 <div
                   key={srv.id}
                   className="py-5 first:pt-0 last:pb-0 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
@@ -240,7 +277,8 @@ export function ServiceCategoriesSection() {
                     </div>
                   </div>
                 </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         )}

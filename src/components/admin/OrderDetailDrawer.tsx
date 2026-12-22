@@ -1,0 +1,363 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  FileText,
+  Receipt,
+  Send,
+  Upload,
+  X,
+} from 'lucide-react';
+import { formatNaira } from '../../data/seed';
+import { ORDER_STAGES, type OrderFile, type OrderItem } from '../../data/types';
+
+interface OrderDetailDrawerProps {
+  order: OrderItem;
+  onClose: () => void;
+  onIssueQuote: (orderId: string, amount: number, note?: string) => Promise<void>;
+  onSetStage: (orderId: string, stageIndex: number, detail?: string) => Promise<void>;
+  onUploadDeliverable: (orderId: string, deliverableName: string, rawFile?: File) => Promise<void>;
+  onDownloadFile: (orderId: string, file: OrderFile) => Promise<void>;
+  onSendReminder: (orderId: string) => void;
+}
+
+export function OrderDetailDrawer({
+  order,
+  onClose,
+  onIssueQuote,
+  onSetStage,
+  onUploadDeliverable,
+  onDownloadFile,
+  onSendReminder,
+}: OrderDetailDrawerProps) {
+  const [quoteAmount, setQuoteAmount] = useState(String(order.amount ?? 15000));
+  const [quoteNote, setQuoteNote] = useState('');
+  const [quoting, setQuoting] = useState(false);
+
+  const [selectedStage, setSelectedStage] = useState<number>(order.stageIndex);
+  const [stageNote, setStageNote] = useState('');
+  const [updatingStage, setUpdatingStage] = useState(false);
+
+  const [deliverFileName, setDeliverFileName] = useState(`${order.id}_Final_Deliverable.pdf`);
+  const [deliverRawFile, setDeliverRawFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const inputFiles = order.files.filter((f) => f.kind === 'input');
+  const deliverableFiles = order.files.filter((f) => f.kind === 'deliverable');
+
+  const handleQuoteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(quoteAmount.replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(parsed) || parsed < 100) return;
+    setQuoting(true);
+    try {
+      await onIssueQuote(order.id, parsed, quoteNote.trim() || undefined);
+      setQuoteNote('');
+    } finally {
+      setQuoting(false);
+    }
+  };
+
+  const handleStageSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUpdatingStage(true);
+    try {
+      await onSetStage(order.id, selectedStage, stageNote.trim() || undefined);
+      setStageNote('');
+    } finally {
+      setUpdatingStage(false);
+    }
+  };
+
+  const handleDeliverableSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = deliverRawFile?.name || deliverFileName.trim();
+    if (!name) return;
+    setUploading(true);
+    try {
+      await onUploadDeliverable(order.id, name, deliverRawFile ?? undefined);
+      setDeliverRawFile(null);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-[#0B192C]/45 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Order details for ${order.id}`}
+    >
+      <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
+      <aside className="relative z-10 w-full max-w-xl bg-white h-full border-l border-slate-200 shadow-2xl flex flex-col">
+        {/* Drawer Header */}
+        <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE] flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="font-mono text-xs font-semibold text-[#00668A]">{order.id}</p>
+            <h3 className="font-display text-lg font-bold text-[#0B192C] truncate mt-0.5">
+              {order.serviceTitle}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {order.customerName} · {order.speed} · {order.createdAt}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close order drawer"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0B192C]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Summary Metrics */}
+          <div className="grid grid-cols-3 gap-3 p-4 rounded-xl bg-[#F8FBFE] border border-slate-200">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Quoted</p>
+              <p className="font-mono text-sm font-bold text-[#0B192C] tabular-nums mt-0.5">
+                {order.amount !== null ? formatNaira(order.amount) : 'Pending'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Paid</p>
+              <p className="font-mono text-sm font-bold text-[#16A34A] tabular-nums mt-0.5">
+                {formatNaira(order.paidAmount)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Stage</p>
+              <p className="text-xs font-semibold text-[#00668A] mt-1">
+                {order.stageIndex}/10 · {order.statusLabel}
+              </p>
+            </div>
+          </div>
+
+          {/* Customer Brief & Add-ons */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Customer Brief &amp; Options
+            </h4>
+            <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5">
+              <p className="text-sm text-[#0B192C] leading-relaxed whitespace-pre-wrap">
+                {order.notes || 'No additional instructions provided.'}
+              </p>
+              {order.addonsSelected.length > 0 && (
+                <p className="text-xs text-slate-500 pt-2 border-t border-slate-100">
+                  Selected add-ons: <span className="text-[#0B192C] font-medium">{order.addonsSelected.join(' · ')}</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Customer Input Files & Deliverables */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Private Order Files ({order.files.length})
+            </h4>
+            {order.files.length === 0 ? (
+              <p className="text-xs text-slate-500 p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+                No files uploaded on this order yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+                {[...inputFiles, ...deliverableFiles].map((file) => (
+                  <div
+                    key={file.id}
+                    className="px-4 py-3 flex items-center justify-between gap-3 bg-white"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FileText className="w-4 h-4 text-[#00668A] shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#0B192C] truncate">{file.name}</p>
+                        <p className="text-[11px] text-slate-500 tabular-nums">
+                          {file.kind === 'deliverable' ? 'Deliverable' : 'Customer Upload'} ·{' '}
+                          {file.sizeLabel} · {file.uploadedAt}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void onDownloadFile(order.id, file)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-[#00668A] hover:bg-[#F0F9FF] shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Download</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Issue / Revise Quotation */}
+          <form
+            onSubmit={handleQuoteSubmit}
+            className="p-4 rounded-xl border border-slate-200 bg-[#F8FBFE] space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C]">
+                  {order.amount === null ? 'Issue Formal Quotation' : 'Send Revised Quotation'}
+                </h4>
+              </div>
+              {order.statusLabel === 'Awaiting Payment' && (
+                <button
+                  type="button"
+                  onClick={() => onSendReminder(order.id)}
+                  className="text-xs font-semibold text-[#00668A] hover:underline"
+                >
+                  Send Payment Reminder
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input
+                type="number"
+                min={100}
+                step={100}
+                required
+                value={quoteAmount}
+                onChange={(e) => setQuoteAmount(e.target.value)}
+                aria-label="Quotation amount in Naira"
+                className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-sm tabular-nums text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+              <input
+                type="text"
+                value={quoteNote}
+                onChange={(e) => setQuoteNote(e.target.value)}
+                placeholder="Scope / line item description..."
+                className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={quoting}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-55"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{quoting ? 'Sending...' : 'Issue Quotation'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Upload Deliverable */}
+          <form
+            onSubmit={handleDeliverableSubmit}
+            className="p-4 rounded-xl border border-slate-200 bg-white space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <Upload className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C]">
+                Upload Completed Deliverable
+              </h4>
+            </div>
+            <p className="text-xs text-slate-500">
+              Uploads privately to Supabase Storage and moves the order to Awaiting Customer Review (Stage 7).
+            </p>
+            <input
+              type="file"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                setDeliverRawFile(file);
+                if (file) setDeliverFileName(file.name);
+              }}
+              className="block w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-[#F8FBFE] file:text-xs file:font-semibold file:text-[#0B192C]"
+            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={deliverFileName}
+                onChange={(e) => setDeliverFileName(e.target.value)}
+                required
+                className="flex-1 px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={uploading}
+                className="px-4 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold whitespace-nowrap hover:bg-[#00668A] disabled:opacity-55 transition-colors"
+              >
+                {uploading ? 'Uploading...' : 'Publish File'}
+              </button>
+            </div>
+          </form>
+
+          {/* 10-Stage Workflow Control */}
+          <form
+            onSubmit={handleStageSubmit}
+            className="p-4 rounded-xl border border-slate-200 bg-white space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C]">
+                Update Order Stage (1–10)
+              </h4>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <select
+                value={selectedStage}
+                onChange={(e) => setSelectedStage(Number(e.target.value))}
+                className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              >
+                {ORDER_STAGES.map((stageName, idx) => (
+                  <option key={stageName} value={idx + 1}>
+                    {idx + 1}. {stageName}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={stageNote}
+                onChange={(e) => setStageNote(e.target.value)}
+                placeholder="Optional timeline note for customer..."
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={updatingStage}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-[#F8FBFE] text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] disabled:opacity-55"
+              >
+                {updatingStage ? 'Updating...' : 'Save Stage Update'}
+              </button>
+            </div>
+          </form>
+
+          {/* Recent Timeline */}
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Activity History
+            </h4>
+            <div className="space-y-2">
+              {order.timeline
+                .slice()
+                .reverse()
+                .map((ev, idx) => (
+                  <div
+                    key={`${ev.stage}-${idx}`}
+                    className="p-3 rounded-lg border border-slate-100 bg-[#F8FBFE]/70 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#0B192C]">
+                        Stage {ev.stage} · {ev.title}
+                      </p>
+                      <p className="text-xs text-slate-600 mt-0.5">{ev.detail}</p>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
+                      {ev.timestamp}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}

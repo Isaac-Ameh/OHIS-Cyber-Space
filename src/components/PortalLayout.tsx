@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { UserButton } from '@clerk/clerk-react';
 import {
   ArrowLeft,
   Bell,
@@ -13,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useAppAuth } from '../context/AuthBridge';
 import { ASSETS } from '../data/seed';
 import type { RouteName } from '../data/types';
 import { SafeImage } from './SafeImage';
@@ -23,8 +25,30 @@ interface PortalLayoutProps {
 }
 
 export function PortalLayout({ title, children }: PortalLayoutProps) {
-  const { route, navigate, pendingQuotesCount, unreadMessagesCount } = useApp();
+  const {
+    route,
+    navigate,
+    pendingQuotesCount,
+    unreadMessagesCount,
+    currentUserProfile,
+    isAdminUser,
+  } = useApp();
+  const { clerkConfigured, isSignedIn, user } = useAppAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const displayName = currentUserProfile?.fullName || user?.fullName || 'Amina Bello';
+  const displayRole =
+    currentUserProfile?.role === 'owner'
+      ? 'Owner'
+      : currentUserProfile?.role === 'staff'
+      ? 'Staff'
+      : 'Customer';
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('');
 
   const navItems: {
     route: RouteName;
@@ -117,13 +141,24 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>New Request</span>
         </button>
-        <button
-          type="button"
-          onClick={() => handleNav('admin-dashboard')}
-          className="w-full text-left px-3 py-2 rounded-[10px] text-xs font-semibold text-primary hover:bg-surface-container transition-colors"
-        >
-          Switch to Admin Console
-        </button>
+        {clerkConfigured && isAdminUser && (
+          <button
+            type="button"
+            onClick={() => handleNav('admin-dashboard')}
+            className="w-full text-left px-3 py-2 rounded-[10px] text-xs font-semibold text-[#00668A] bg-[#F0F9FF] border border-sky-200/80 hover:bg-[#E0F2FE] transition-colors"
+          >
+            Admin Workspace
+          </button>
+        )}
+        {!clerkConfigured && (
+          <button
+            type="button"
+            onClick={() => handleNav('admin-dashboard')}
+            className="w-full text-left px-3 py-2 rounded-[10px] text-xs font-medium text-slate-500 hover:bg-surface-container hover:text-[#00668A] transition-colors"
+          >
+            Owner Dashboard Preview
+          </button>
+        )}
         <button
           type="button"
           onClick={() => handleNav('home')}
@@ -185,18 +220,22 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
               )}
             </button>
             <div className="flex items-center gap-2.5 pl-3 border-l border-outline-variant">
-              <SafeImage
-                src={ASSETS.avatarAmina}
-                alt="Amina Bello"
-                className="w-8 h-8 rounded-full object-cover shrink-0"
-                fallbackLabel="AB"
-              />
+              {clerkConfigured && isSignedIn ? (
+                <UserButton />
+              ) : (
+                <SafeImage
+                  src={user?.avatarUrl || ASSETS.avatarAmina}
+                  alt={displayName}
+                  className="w-8 h-8 rounded-full object-cover shrink-0"
+                  fallbackLabel={initials || 'OC'}
+                />
+              )}
               <div className="hidden sm:flex flex-col">
                 <span className="text-xs font-semibold text-on-surface leading-none">
-                  Amina Bello
+                  {displayName}
                 </span>
                 <span className="text-[11px] text-on-surface-variant leading-none mt-1">
-                  Customer
+                  {displayRole}
                 </span>
               </div>
             </div>

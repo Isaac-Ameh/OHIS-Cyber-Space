@@ -1,202 +1,336 @@
 import React, { useMemo, useState } from 'react';
+import { UserButton } from '@clerk/clerk-react';
 import {
   ArrowLeft,
+  ArrowUpRight,
+  Check,
   ClipboardList,
+  Edit3,
+  FolderPlus,
   Headset,
   LayoutDashboard,
   Menu,
+  MessageSquare,
+  PauseCircle,
+  PlayCircle,
   Plus,
+  RefreshCw,
+  Search,
+  Send,
   ShieldCheck,
   Tag,
+  Trash2,
+  Users,
   X,
 } from 'lucide-react';
+import { CategoryEditorModal } from '../components/admin/CategoryEditorModal';
+import { OrderDetailDrawer } from '../components/admin/OrderDetailDrawer';
+import {
+  ServiceEditorModal,
+  type ServiceFormPayload,
+} from '../components/admin/ServiceEditorModal';
+import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
+import { useAppAuth } from '../context/AuthBridge';
 import { formatNaira } from '../data/seed';
-import type { OrderItem, QuoteMode, ServiceCategory } from '../data/types';
+import type { ServiceCategoryItem, ServiceItem, UserRole } from '../data/types';
+
+type AdminTab = 'overview' | 'orders' | 'services' | 'customers' | 'messages' | 'team';
+type OrderFilter = 'all' | 'needs-quote' | 'awaiting-payment' | 'in-progress' | 'completed';
+
+const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
+  overview: {
+    title: 'Overview',
+    subtitle: 'Operational summary, pending quotations, and live escalations',
+  },
+  orders: {
+    title: 'Orders & Fulfillment',
+    subtitle: 'Review customer briefs, issue quotations, update stages, and upload deliverables',
+  },
+  services: {
+    title: 'Services & Pricing',
+    subtitle: 'Create unlimited categories and services, edit prices, and manage add-ons',
+  },
+  customers: {
+    title: 'Customers',
+    subtitle: 'Registered OHIS Cyber Space accounts and order activity',
+  },
+  messages: {
+    title: 'Messages & Escalations',
+    subtitle: 'Direct customer order threads and escalations handed off from OHIS',
+  },
+  team: {
+    title: 'Team & Access',
+    subtitle: 'Owner & staff permissions and client account handover',
+  },
+};
 
 export function AdminDashboardPage() {
   const {
-    orders,
+    categories,
     services,
+    orders,
     receipts,
+    threads,
     escalations,
+    customers,
+    teamMembers,
+    currentUserProfile,
+    isLiveBackend,
+    backendLoading,
+    refreshWorkspace,
     navigate,
+    downloadOrderFile,
+    sendMessage,
     adminIssueQuote,
     adminAdvanceStage,
+    adminSetOrderStage,
     adminSendReminder,
+    adminCreateCategory,
+    adminUpdateCategory,
     adminAddService,
+    adminUpdateService,
+    adminToggleServiceActive,
+    adminDeleteService,
     adminUpdateServicePrice,
     adminResolveEscalation,
+    adminUpdateMemberRole,
   } = useApp();
+  const { clerkConfigured, isSignedIn } = useAppAuth();
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [queueFilter, setQueueFilter] = useState('');
-  const [activeSection, setActiveSection] = useState<'overview' | 'orders-queue' | 'pricing' | 'escalations'>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Modals
-  const [quoteOrder, setQuoteOrder] = useState<OrderItem | null>(null);
-  const [quoteAmount, setQuoteAmount] = useState('45000');
-  const [quoteNote, setQuoteNote] = useState('');
+  // Orders state
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>('all');
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
-  const [deliverOrder, setDeliverOrder] = useState<OrderItem | null>(null);
-  const [deliverFileName, setDeliverFileName] = useState('');
+  // Services & Categories state
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState('All Categories');
+  const [serviceStatusFilter, setServiceStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [serviceModalOpen, setServiceModalOpen] = useState(false);
+  const [editingService, setEditingService] = useState<ServiceItem | null>(null);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<ServiceCategoryItem | null>(null);
+  const [inlinePriceId, setInlinePriceId] = useState<string | null>(null);
+  const [inlinePriceVal, setInlinePriceVal] = useState('');
 
-  const [addServiceOpen, setAddServiceOpen] = useState(false);
-  const [newSvcName, setNewSvcName] = useState('');
-  const [newSvcSubtitle, setNewSvcSubtitle] = useState('');
-  const [newSvcCategory, setNewSvcCategory] = useState<ServiceCategory>('Typing & Documents');
-  const [newSvcPrice, setNewSvcPrice] = useState('5000');
-  const [newSvcTurnaround, setNewSvcTurnaround] = useState('24h Turnaround');
-  const [newSvcMode, setNewSvcMode] = useState<QuoteMode>('Automatic');
+  // Customers state
+  const [customerSearch, setCustomerSearch] = useState('');
 
-  const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
-  const [editingPriceVal, setEditingPriceVal] = useState('');
+  // Messages & Escalations state
+  const [activeThreadId, setActiveThreadId] = useState<string>(threads[0]?.id ?? '');
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
 
-  const openEscalations = escalations.filter((e) => e.status === 'Open');
-  const pendingReviewOrders = orders.filter((o) => o.stageIndex <= 2);
-  const ongoingOrders = orders.filter((o) => o.stageIndex < 10);
-  const monthlyRevenue = 268500 + receipts.reduce((sum, r) => sum + r.amount, 0);
+  const selectedOrder = useMemo(
+    () => (selectedOrderId ? orders.find((o) => o.id === selectedOrderId) ?? null : null),
+    [orders, selectedOrderId]
+  );
 
-  const filteredQueue = useMemo(() => {
-    const q = queueFilter.trim().toLowerCase();
-    if (!q) return orders;
-    return orders.filter(
-      (o) =>
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null,
+    [threads, activeThreadId]
+  );
+
+  // KPI metrics
+  const pendingReviewOrders = useMemo(
+    () => orders.filter((o) => o.amount === null || o.stageIndex <= 2),
+    [orders]
+  );
+  const ongoingOrders = useMemo(
+    () => orders.filter((o) => o.stageIndex < 10),
+    [orders]
+  );
+  const openEscalations = useMemo(
+    () => escalations.filter((e) => e.status === 'Open'),
+    [escalations]
+  );
+  const totalRevenue = useMemo(
+    () => receipts.reduce((sum, r) => sum + r.amount, 0),
+    [receipts]
+  );
+  const activeServicesCount = useMemo(
+    () => services.filter((s) => s.isActive !== false).length,
+    [services]
+  );
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderFilter === 'needs-quote' && !(o.amount === null || o.stageIndex <= 2)) return false;
+      if (orderFilter === 'awaiting-payment' && o.statusLabel !== 'Awaiting Payment') return false;
+      if (orderFilter === 'in-progress' && (o.stageIndex < 4 || o.stageIndex >= 10)) return false;
+      if (orderFilter === 'completed' && o.stageIndex !== 10) return false;
+      if (!q) return true;
+      return (
         o.id.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         o.serviceTitle.toLowerCase().includes(q)
-    );
-  }, [orders, queueFilter]);
-
-  const scrollTo = (id: 'overview' | 'orders-queue' | 'pricing' | 'escalations') => {
-    setActiveSection(id);
-    setDrawerOpen(false);
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
-  const handleIssueQuoteSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!quoteOrder) return;
-    const parsed = Math.max(500, Number(quoteAmount.replace(/[^0-9]/g, '')) || 0);
-    adminIssueQuote(quoteOrder.id, parsed, quoteNote.trim() || undefined);
-    setQuoteOrder(null);
-    setQuoteNote('');
-  };
-
-  const handleDeliverSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!deliverOrder) return;
-    const name =
-      deliverFileName.trim() ||
-      `${deliverOrder.id}_Deliverable_Final.pdf`;
-    adminAdvanceStage(deliverOrder.id, name);
-    setDeliverOrder(null);
-    setDeliverFileName('');
-  };
-
-  const handleAddServiceSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newSvcName.trim()) return;
-    const basePrice = Math.max(500, Number(newSvcPrice.replace(/[^0-9]/g, '')) || 5000);
-    adminAddService({
-      name: newSvcName.trim(),
-      shortSubtitle: newSvcSubtitle.trim() || 'Online digital service',
-      category: newSvcCategory,
-      quoteMode: newSvcMode,
-      turnaround: newSvcTurnaround,
-      turnaroundHours: 24,
-      basePrice,
-      expressFee: Math.round(basePrice * 0.4),
-      expressLabel: 'Express Priority Delivery',
-      description: `Fast, professionally handled ${newSvcName.trim().toLowerCase()} delivered directly in your OHIS Cyber Space portal.`,
-      included: [
-        { title: 'Verified Quality Check', detail: 'Reviewed by our specialist team before delivery.' },
-        { title: 'Digital Portal Delivery', detail: 'Download completed files securely from your order page.' },
-      ],
-      requiredDocs: ['Brief description and any supporting reference files'],
-      addons: [],
-      iconKey: 'description',
+      );
     });
-    setAddServiceOpen(false);
-    setNewSvcName('');
-    setNewSvcSubtitle('');
+  }, [orders, orderSearch, orderFilter]);
+
+  const filteredServices = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    return services.filter((s) => {
+      const active = s.isActive !== false;
+      if (serviceStatusFilter === 'active' && !active) return false;
+      if (serviceStatusFilter === 'paused' && active) return false;
+      if (serviceCategoryFilter !== 'All Categories' && s.category !== serviceCategoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.shortSubtitle.toLowerCase().includes(q) ||
+        s.category.toLowerCase().includes(q)
+      );
+    });
+  }, [services, serviceSearch, serviceCategoryFilter, serviceStatusFilter]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.fullName.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q)
+    );
+  }, [customers, customerSearch]);
+
+  const ownerName = currentUserProfile?.fullName || 'OHIS Cyber Space Owner';
+  const ownerRoleLabel =
+    currentUserProfile?.role === 'staff' ? 'Staff Administrator' : 'Business Owner';
+  const isOwnerRole = !clerkConfigured || currentUserProfile?.role === 'owner';
+
+  const statusTextTone = (label: string) => {
+    if (label === 'Completed') return 'text-[#16A34A]';
+    if (label === 'Awaiting Payment' || label === 'Under Review' || label === 'Revision Requested') {
+      return 'text-[#D97706]';
+    }
+    return 'text-[#00668A]';
   };
 
-  const statusTone = (label: string) => {
-    if (label === 'Completed') return 'text-success font-semibold';
-    if (label === 'Awaiting Payment' || label === 'Under Review') return 'text-warning font-semibold';
-    return 'text-primary font-semibold';
+  const handleSaveService = async (payload: ServiceFormPayload): Promise<boolean> => {
+    if (editingService) {
+      return adminUpdateService(editingService.id, payload);
+    }
+    return adminAddService(payload);
+  };
+
+  const handleReplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeThread || !replyText.trim()) return;
+    setSendingReply(true);
+    try {
+      await sendMessage(activeThread.id, replyText.trim(), undefined, true);
+      setReplyText('');
+    } finally {
+      setSendingReply(false);
+    }
+  };
+
+  const navItems: {
+    id: AdminTab;
+    label: string;
+    Icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+    urgent?: boolean;
+  }[] = [
+    { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
+    {
+      id: 'orders',
+      label: 'Orders & Fulfillment',
+      Icon: ClipboardList,
+      count: ongoingOrders.length,
+    },
+    {
+      id: 'services',
+      label: 'Services & Pricing',
+      Icon: Tag,
+      count: activeServicesCount,
+    },
+    { id: 'customers', label: 'Customers', Icon: Users, count: customers.length },
+    {
+      id: 'messages',
+      label: 'Messages & Escalations',
+      Icon: MessageSquare,
+      count: openEscalations.length,
+      urgent: openEscalations.length > 0,
+    },
+    { id: 'team', label: 'Team & Access', Icon: ShieldCheck },
+  ];
+
+  const handleTabSelect = (tab: AdminTab) => {
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
   };
 
   const sidebarContent = (
-    <div className="flex flex-col justify-between h-full p-5">
-      <div className="flex flex-col gap-6">
-        <div className="flex items-center justify-between px-2">
+    <div className="flex flex-col justify-between h-full p-5 bg-white">
+      <div className="space-y-6">
+        {/* Brand Lockup */}
+        <div className="flex items-center justify-between px-1.5">
           <button
             type="button"
-            onClick={() => navigate('home')}
+            onClick={() => handleTabSelect('overview')}
             className="flex items-center gap-2.5 text-left"
           >
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-primary text-on-primary shrink-0">
-              <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#0B192C] text-[#38BDF8] font-display font-bold text-base shrink-0">
+              O
             </span>
-            <div className="flex flex-col">
-              <span className="font-headline text-base font-bold text-on-surface leading-none whitespace-nowrap">
-                OHIS Cyber Space Admin
-              </span>
-              <span className="text-xs font-medium text-primary leading-none mt-1">
-                Owner Console
-              </span>
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold text-[#0B192C] leading-none truncate">
+                OHIS Cyber Space
+              </p>
+              <p className="text-[11px] font-semibold text-[#00668A] leading-none mt-1">
+                Administration Workspace
+              </p>
             </div>
           </button>
           <button
             type="button"
-            aria-label="Close admin menu"
-            onClick={() => setDrawerOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container"
+            aria-label="Close admin sidebar"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav aria-label="Admin Navigation" className="flex flex-col gap-1">
-          {[
-            { id: 'overview' as const, label: 'Business Overview', Icon: LayoutDashboard },
-            {
-              id: 'orders-queue' as const,
-              label: 'Order Queue',
-              Icon: ClipboardList,
-              count: ongoingOrders.length,
-            },
-            { id: 'pricing' as const, label: 'Services & Pricing', Icon: Tag },
-            {
-              id: 'escalations' as const,
-              label: 'AI Escalations',
-              Icon: Headset,
-              count: openEscalations.length,
-            },
-          ].map(({ id, label, Icon, count }) => {
-            const active = activeSection === id;
+        {/* Navigation */}
+        <nav aria-label="Administration Navigation" className="space-y-1">
+          {navItems.map(({ id, label, Icon, count, urgent }) => {
+            const active = activeTab === id;
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => scrollTo(id)}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
+                onClick={() => handleTabSelect(id)}
+                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
                   active
-                    ? 'bg-secondary-container text-on-secondary-container'
-                    : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                    ? 'bg-[#0B192C] text-white'
+                    : 'text-slate-600 hover:bg-[#F0F9FF] hover:text-[#0B192C]'
                 }`}
               >
-                <span className="flex items-center gap-3">
-                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-[#38BDF8]' : 'text-slate-400'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{label}</span>
                 </span>
                 {count !== undefined && count > 0 && (
                   <span
-                    className={`text-xs font-semibold tabular-nums ${
-                      id === 'escalations' ? 'text-warning' : 'text-primary'
+                    className={`text-xs font-mono tabular-nums shrink-0 ${
+                      active
+                        ? 'text-[#38BDF8]'
+                        : urgent
+                        ? 'text-[#D97706]'
+                        : 'text-slate-400'
                     }`}
                   >
                     {count}
@@ -208,596 +342,1160 @@ export function AdminDashboardPage() {
         </nav>
       </div>
 
-      <div className="flex flex-col gap-3 pt-6">
-        <div className="p-3 rounded-xl bg-surface-container border border-outline-variant">
-          <p className="text-xs font-semibold text-on-surface">Staff Access</p>
-          <p className="text-xs text-on-surface-variant mt-0.5">
-            Owner Mode · Add staff roles anytime
-          </p>
+      {/* Bottom Workspace Links */}
+      <div className="pt-5 border-t border-slate-200 space-y-2">
+        <div className="px-3 py-2.5 rounded-xl bg-[#F8FBFE] border border-slate-200/80">
+          <p className="text-xs font-semibold text-[#0B192C] truncate">{ownerName}</p>
+          <p className="text-[11px] text-[#00668A] font-medium mt-0.5">{ownerRoleLabel}</p>
         </div>
         <button
           type="button"
           onClick={() => navigate('customer-dashboard')}
-          className="w-full text-left px-3 py-2 rounded-[10px] text-xs font-semibold text-primary hover:bg-surface-container transition-colors"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-xs font-semibold text-slate-600 hover:bg-[#F0F9FF] hover:text-[#00668A] transition-colors"
         >
-          View Customer Portal
+          <span>Customer Portal</span>
+          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={() => navigate('home')}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-sm text-on-surface-variant hover:bg-surface-container transition-colors"
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-[#0B192C] transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          <span>Public Website</span>
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Back to Website</span>
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-surface-container-low text-on-surface">
+    <div className="min-h-screen flex bg-[#F8FBFE] text-[#0F172A]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 min-h-screen bg-surface border-r border-outline-variant flex-col sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200 bg-white sticky top-0 h-screen flex-col">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
-      {drawerOpen && (
+      {/* Mobile Sidebar Drawer */}
+      {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-brand-ink/40"
-            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 bg-[#0B192C]/45"
+            onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-72 max-w-[85vw] bg-surface h-full border-r border-outline-variant shadow-xl">
+          <aside className="relative z-50 w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 shadow-2xl">
             {sidebarContent}
           </aside>
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 bg-surface border-b border-outline-variant h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
+        {/* Top Bar Contract: Breadcrumb on left, max 1-2 single-line primary actions on right */}
+        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open admin menu"
-              onClick={() => setDrawerOpen(true)}
-              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-outline-variant text-on-surface shrink-0"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-slate-200 text-[#0B192C] shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-lg font-semibold text-on-surface truncate">
-              OHIS Cyber Space Administration Dashboard
-            </h1>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-slate-400 leading-none truncate">
+                OHIS Cyber Space / Admin / {TAB_TITLES[activeTab].title}
+              </p>
+              <h1 className="font-display text-base sm:text-lg font-bold text-[#0B192C] leading-tight truncate mt-0.5">
+                {TAB_TITLES[activeTab].title}
+              </h1>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAddServiceOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            <span>Add Service</span>
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isLiveBackend && (
+              <button
+                type="button"
+                aria-label="Refresh live workspace"
+                onClick={() => void refreshWorkspace()}
+                disabled={backendLoading}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-slate-200 bg-white text-slate-600 hover:border-[#00668A] hover:text-[#00668A] disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw className={`w-4 h-4 ${backendLoading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setEditingService(null);
+                setServiceModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[#00516E] transition-colors"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>New Service</span>
+            </button>
+            {clerkConfigured && isSignedIn && (
+              <div className="hidden sm:flex items-center pl-2 border-l border-slate-200">
+                <UserButton />
+              </div>
+            )}
+          </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto flex flex-col gap-8">
-          {/* KPIs */}
-          <section id="overview" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface-variant">
-                New Requests Today
-              </span>
-              <p className="font-headline text-4xl font-bold text-on-surface tabular-nums">
-                {orders.length + 2}
-              </p>
-              <span className="text-xs font-medium text-primary tabular-nums">
-                {pendingReviewOrders.length} awaiting owner quote
-              </span>
-            </div>
+        {/* Active Tab Viewport */}
+        <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
+          {/* ================================================================
+              TAB 1: OVERVIEW
+             ================================================================ */}
+          {activeTab === 'overview' && (
+            <>
+              {/* 4 Clean Single-Elevation KPI Panels */}
+              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Awaiting Owner Quote</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {pendingReviewOrders.length}
+                  </p>
+                  <p className="text-xs text-[#D97706] font-medium mt-1.5">
+                    {pendingReviewOrders.length > 0 ? 'Needs scope review' : 'All requests quoted'}
+                  </p>
+                </div>
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface-variant">
-                Ongoing Orders
-              </span>
-              <p className="font-headline text-4xl font-bold text-on-surface tabular-nums">
-                {ongoingOrders.length}
-              </p>
-              <span className="text-xs text-on-surface-variant tabular-nums">
-                {ongoingOrders.filter((o) => o.stageIndex >= 5).length} actively in work
-              </span>
-            </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Active Orders</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {ongoingOrders.length}
+                  </p>
+                  <p className="text-xs text-[#00668A] font-medium tabular-nums mt-1.5">
+                    {orders.filter((o) => o.stageIndex === 10).length} completed overall
+                  </p>
+                </div>
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface-variant">
-                Revenue (This Month)
-              </span>
-              <p className="font-headline text-4xl font-bold text-on-surface tabular-nums">
-                {formatNaira(monthlyRevenue)}
-              </p>
-              <span className="text-xs font-semibold text-success">+18% vs last month</span>
-            </div>
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Recorded Payments</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {formatNaira(totalRevenue)}
+                  </p>
+                  <p className="text-xs text-[#16A34A] font-medium tabular-nums mt-1.5">
+                    {receipts.length} confirmed {receipts.length === 1 ? 'receipt' : 'receipts'}
+                  </p>
+                </div>
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-5 flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface-variant">
-                AI Escalations
-              </span>
-              <p className="font-headline text-4xl font-bold text-on-surface tabular-nums">
-                {openEscalations.length}
-              </p>
-              <span className="text-xs font-semibold text-warning">
-                {openEscalations.length > 0 ? 'Needs owner review' : 'All resolved'}
-              </span>
-            </div>
-          </section>
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Live Catalogue</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {activeServicesCount}
+                  </p>
+                  <p className="text-xs text-slate-500 font-medium tabular-nums mt-1.5">
+                    Across {categories.filter((c) => c.isActive !== false).length} categories
+                  </p>
+                </div>
+              </section>
 
-          {/* Order Queue */}
-          <section id="orders-queue" className="flex flex-col gap-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h2 className="font-headline text-2xl font-semibold text-on-surface">
-                Incoming Requests &amp; Order Queue
-              </h2>
-              <input
-                type="search"
-                value={queueFilter}
-                onChange={(e) => setQueueFilter(e.target.value)}
-                placeholder="Filter by Order ID or customer..."
-                className="sm:w-72 px-3.5 py-2 rounded-[10px] bg-surface-container-lowest border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
-              />
-            </div>
+              {/* Needs Your Attention Split */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Pending Quotes Queue */}
+                <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-[#0B192C]">
+                        Orders Needing Action
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Open any order to review files, issue a quote, or upload finished work.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleTabSelect('orders')}
+                      className="text-xs font-semibold text-[#00668A] hover:underline whitespace-nowrap"
+                    >
+                      All Orders
+                    </button>
+                  </div>
 
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-surface-container-low border-b border-outline-variant">
-                  <tr>
-                    <th className="px-5 py-3.5 text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-                      Order ID
-                    </th>
-                    <th className="px-5 py-3.5 text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-                      Customer
-                    </th>
-                    <th className="px-5 py-3.5 text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-                      Service
-                    </th>
-                    <th className="px-5 py-3.5 text-xs font-semibold text-on-surface-variant whitespace-nowrap text-right">
-                      Quote
-                    </th>
-                    <th className="px-5 py-3.5 text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-                      Stage
-                    </th>
-                    <th className="px-5 py-3.5 text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-surface-variant text-sm">
-                  {filteredQueue.map((order) => (
-                    <tr key={order.id} className="hover:bg-surface-container/50 transition-colors">
-                      <td className="px-5 py-4 font-mono text-[13px] whitespace-nowrap">
-                        {order.id}
-                      </td>
-                      <td className="px-5 py-4 whitespace-nowrap">{order.customerName}</td>
-                      <td className="px-5 py-4 whitespace-nowrap">{order.serviceTitle}</td>
-                      <td className="px-5 py-4 tabular-nums text-right whitespace-nowrap">
-                        {order.amount !== null ? formatNaira(order.amount) : 'Pending'}
-                      </td>
-                      <td className={`px-5 py-4 text-xs whitespace-nowrap ${statusTone(order.statusLabel)}`}>
-                        {order.statusLabel}
-                      </td>
-                      <td className="px-5 py-4 whitespace-nowrap">
-                        {order.amount === null || order.stageIndex <= 2 ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQuoteOrder(order);
-                              setQuoteAmount(String(order.amount ?? 35000));
-                            }}
-                            className="px-3 py-1.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:opacity-90"
-                          >
-                            Issue Quote
-                          </button>
-                        ) : order.statusLabel === 'Awaiting Payment' ? (
-                          <button
-                            type="button"
-                            onClick={() => adminSendReminder(order.id)}
-                            className="px-3 py-1.5 rounded-[10px] bg-surface-container-low text-on-surface border border-outline-variant text-xs font-semibold hover:border-brand-sky"
-                          >
-                            Send Reminder
-                          </button>
-                        ) : order.stageIndex === 10 ? (
-                          <button
-                            type="button"
-                            onClick={() => navigate('order-tracking', { orderId: order.id })}
-                            className="text-xs font-semibold text-primary hover:underline"
-                          >
-                            View Order
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeliverOrder(order);
-                              setDeliverFileName(`${order.id}_Final_Deliverable.pdf`);
-                            }}
-                            className="px-3 py-1.5 rounded-[10px] bg-surface-container text-primary border border-outline-variant text-xs font-semibold hover:bg-secondary-container"
-                          >
-                            Upload Deliverable
-                          </button>
-                        )}
-                      </td>
-                    </tr>
+                  {ongoingOrders.length === 0 ? (
+                    <div className="p-8 text-center">
+                      <p className="text-sm font-semibold text-[#0B192C]">All caught up</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        New customer service requests will appear here automatically.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {ongoingOrders.slice(0, 6).map((order) => (
+                        <div
+                          key={order.id}
+                          className="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-[#F8FBFE] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-[#0B192C] truncate">
+                              {order.serviceTitle}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-0.5 truncate">
+                              <span className="font-mono text-[11px]">{order.id}</span> ·{' '}
+                              {order.customerName} ·{' '}
+                              <span className={`font-semibold ${statusTextTone(order.statusLabel)}`}>
+                                {order.statusLabel}
+                              </span>
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <span className="font-mono text-xs font-semibold text-[#0B192C] tabular-nums">
+                              {order.amount !== null ? formatNaira(order.amount) : 'Quote needed'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderId(order.id)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#00668A] hover:border-[#00668A] hover:bg-[#F0F9FF]"
+                            >
+                              Manage
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Open OHIS Escalations */}
+                <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-[#0B192C]">
+                        OHIS Escalations
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        {openEscalations.length} open customer handoffs
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleTabSelect('messages')}
+                      className="text-xs font-semibold text-[#00668A] hover:underline whitespace-nowrap"
+                    >
+                      Open Inbox
+                    </button>
+                  </div>
+
+                  {escalations.length === 0 ? (
+                    <div className="p-8 text-center">
+                      <p className="text-sm font-semibold text-[#0B192C]">No escalations yet</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Complex enquiries escalated by OHIS will appear here for human follow-up.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {escalations.slice(0, 5).map((esc) => (
+                        <div key={esc.id} className="px-6 py-4 space-y-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-[#0B192C] truncate">
+                                {esc.customerName} · {esc.topic}
+                              </p>
+                              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                                {esc.summary}
+                              </p>
+                            </div>
+                            <span
+                              className={`text-[11px] font-semibold shrink-0 ${
+                                esc.status === 'Open' ? 'text-[#D97706]' : 'text-[#16A34A]'
+                              }`}
+                            >
+                              {esc.status}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <span className="text-[11px] text-slate-400">{esc.createdAt}</span>
+                            <div className="flex items-center gap-2">
+                              {esc.threadId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveThreadId(esc.threadId!);
+                                    handleTabSelect('messages');
+                                  }}
+                                  className="text-xs font-semibold text-[#00668A] hover:underline"
+                                >
+                                  Reply
+                                </button>
+                              )}
+                              {esc.status === 'Open' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void adminResolveEscalation(esc.id)}
+                                  className="text-xs font-semibold text-slate-500 hover:text-[#16A34A]"
+                                >
+                                  Mark Resolved
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+
+          {/* ================================================================
+              TAB 2: ORDERS & FULFILLMENT
+             ================================================================ */}
+          {activeTab === 'orders' && (
+            <section className="space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter orders by status">
+                  {(
+                    [
+                      { key: 'all', label: `All (${orders.length})` },
+                      { key: 'needs-quote', label: `Needs Quote (${pendingReviewOrders.length})` },
+                      {
+                        key: 'awaiting-payment',
+                        label: `Awaiting Payment (${orders.filter((o) => o.statusLabel === 'Awaiting Payment').length})`,
+                      },
+                      {
+                        key: 'in-progress',
+                        label: `In Progress (${orders.filter((o) => o.stageIndex >= 4 && o.stageIndex < 10).length})`,
+                      },
+                      {
+                        key: 'completed',
+                        label: `Completed (${orders.filter((o) => o.stageIndex === 10).length})`,
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setOrderFilter(item.key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                        orderFilter === item.key
+                          ? 'bg-[#0B192C] text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:border-[#00668A]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                </div>
 
-          {/* Bottom Split: Pricing Rules & Escalations */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <section
-              id="pricing"
-              className="lg:col-span-6 bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 flex flex-col gap-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold text-on-surface">
-                  Pricing &amp; Quotation Rules
-                </h2>
-                <span className="text-xs font-semibold text-primary whitespace-nowrap">
-                  Auto-Quote Engine
-                </span>
+                <label className="relative flex items-center md:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="Search Order ID, customer, service..."
+                    className="w-full pl-9 pr-3.5 py-2 rounded-[10px] bg-white border border-slate-200 text-xs sm:text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                  />
+                </label>
               </div>
 
-              <div className="divide-y divide-surface-variant text-sm">
-                {services.slice(0, 5).map((srv) => {
-                  const isEditing = editingPriceId === srv.id;
-                  return (
-                    <div key={srv.id} className="py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-on-surface truncate">{srv.name}</p>
-                        <p className="text-xs text-on-surface-variant">
-                          {srv.quoteMode === 'Owner Quote'
-                            ? 'Requires owner approval'
-                            : `${srv.quoteMode} quotation · Express +${formatNaira(srv.expressFee)}`}
-                        </p>
-                      </div>
-
-                      {isEditing ? (
-                        <form
-                          className="flex items-center gap-1.5 shrink-0"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const n = Number(editingPriceVal.replace(/[^0-9]/g, ''));
-                            if (n >= 500) adminUpdateServicePrice(srv.id, n);
-                            setEditingPriceId(null);
-                          }}
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                {filteredOrders.length === 0 ? (
+                  <div className="p-12 text-center">
+                    <p className="text-sm font-semibold text-[#0B192C]">No matching orders</p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Adjust your filter or wait for new customer requests to arrive.
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-[#F8FBFE] border-b border-slate-200">
+                      <tr>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                          Order ID
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                          Customer
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                          Service
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
+                          Quote
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                          Stage
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredOrders.map((order) => (
+                        <tr
+                          key={order.id}
+                          className="hover:bg-[#F8FBFE] transition-colors"
                         >
-                          <input
-                            type="number"
-                            min={500}
-                            step={500}
-                            value={editingPriceVal}
-                            onChange={(e) => setEditingPriceVal(e.target.value)}
-                            className="w-24 px-2 py-1 rounded-md border border-brand-sky text-xs tabular-nums focus:outline-none"
-                          />
-                          <button
-                            type="submit"
-                            className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-xs font-semibold"
-                          >
-                            Save
-                          </button>
-                        </form>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingPriceId(srv.id);
-                            setEditingPriceVal(String(srv.basePrice));
-                          }}
-                          className="text-sm font-semibold text-primary tabular-nums hover:underline whitespace-nowrap shrink-0"
-                        >
-                          {srv.quoteMode === 'Owner Quote'
-                            ? `From ${formatNaira(srv.basePrice)}`
-                            : formatNaira(srv.basePrice)}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+                          <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#0B192C] whitespace-nowrap">
+                            {order.id}
+                          </td>
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <p className="text-sm font-medium text-[#0B192C]">{order.customerName}</p>
+                            <p className="text-[11px] text-slate-400">{order.createdAt}</p>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <p className="text-sm font-medium text-[#0B192C]">{order.serviceTitle}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {order.speed} · {order.files.length}{' '}
+                              {order.files.length === 1 ? 'file' : 'files'}
+                            </p>
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap text-[#0B192C]">
+                            {order.amount !== null ? formatNaira(order.amount) : 'Pending'}
+                          </td>
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <span
+                              className={`text-xs font-semibold ${statusTextTone(order.statusLabel)}`}
+                            >
+                              {order.stageIndex}/10 · {order.statusLabel}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderId(order.id)}
+                              className="px-3 py-1.5 rounded-lg bg-[#F0F9FF] border border-sky-200/80 text-xs font-semibold text-[#00668A] hover:bg-[#00668A] hover:text-white transition-colors"
+                            >
+                              Inspect &amp; Update
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </section>
+          )}
 
-            <section
-              id="escalations"
-              className="lg:col-span-6 bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 flex flex-col gap-4"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold text-on-surface">AI Support Escalations</h2>
-                <span className="text-xs font-semibold text-primary tabular-nums">
-                  {openEscalations.length} Open
-                </span>
-              </div>
+          {/* ================================================================
+              TAB 3: SERVICES & PRICING MANAGER (UNLIMITED SERVICES & CATEGORIES)
+             ================================================================ */}
+          {activeTab === 'services' && (
+            <div className="space-y-6">
+              {/* Categories Management Strip */}
+              <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-[#0B192C]">
+                      Service Categories ({categories.length})
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Add unlimited categories. Click any category to filter services, or edit its title and cover image.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCategory(null);
+                      setCategoryModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
+                  >
+                    <FolderPlus className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                    <span>New Category</span>
+                  </button>
+                </div>
 
-              <div className="flex flex-col gap-3">
-                {escalations.map((esc) => (
-                  <div
-                    key={esc.id}
-                    className={`p-4 rounded-xl border flex items-start justify-between gap-3 ${
-                      esc.status === 'Open'
-                        ? 'bg-surface-container border-outline-variant'
-                        : 'bg-surface-container-low border-surface-variant opacity-75'
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setServiceCategoryFilter('All Categories')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      serviceCategoryFilter === 'All Categories'
+                        ? 'bg-[#0B192C] text-white'
+                        : 'bg-[#F8FBFE] border border-slate-200 text-slate-600 hover:border-[#00668A]'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-on-surface">
-                        {esc.customerName} · {esc.topic}
-                      </p>
-                      <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
-                        {esc.summary}
-                      </p>
-                      <p className="text-[11px] text-on-surface-variant mt-1">
-                        {esc.status} · {esc.createdAt}
-                      </p>
-                    </div>
-                    <div className="flex flex-col gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => navigate('messaging', { threadId: esc.threadId })}
-                        className="px-3 py-1.5 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:opacity-90"
+                    All Categories ({services.length})
+                  </button>
+                  {categories.map((cat) => {
+                    const count = services.filter((s) => s.category === cat.name).length;
+                    const active = serviceCategoryFilter === cat.name;
+                    return (
+                      <div
+                        key={cat.id || cat.name}
+                        className={`inline-flex items-center rounded-lg border overflow-hidden ${
+                          active
+                            ? 'bg-[#0B192C] text-white border-[#0B192C]'
+                            : 'bg-[#F8FBFE] text-slate-700 border-slate-200'
+                        }`}
                       >
-                        Reply
-                      </button>
-                      {esc.status === 'Open' && (
                         <button
                           type="button"
-                          onClick={() => adminResolveEscalation(esc.id)}
-                          className="px-3 py-1 rounded-[10px] border border-outline-variant text-on-surface-variant text-[11px] font-semibold hover:text-on-surface"
+                          onClick={() => setServiceCategoryFilter(cat.name)}
+                          className="px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 hover:opacity-90"
                         >
-                          Resolve
+                          <span>{cat.name}</span>
+                          <span
+                            className={`font-mono text-[11px] tabular-nums ${
+                              active ? 'text-[#38BDF8]' : 'text-slate-400'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                          {cat.isActive === false && (
+                            <span className="text-[10px] text-amber-500">· Hidden</span>
+                          )}
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          aria-label={`Edit ${cat.name}`}
+                          onClick={() => {
+                            setEditingCategory(cat);
+                            setCategoryModalOpen(true);
+                          }}
+                          className={`px-2 py-1.5 border-l ${
+                            active
+                              ? 'border-white/15 text-slate-300 hover:text-white'
+                              : 'border-slate-200 text-slate-400 hover:text-[#00668A]'
+                          }`}
+                        >
+                          <Edit3 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Services Toolbar & Table */}
+              <section className="space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="relative flex items-center w-full sm:w-72">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={serviceSearch}
+                        onChange={(e) => setServiceSearch(e.target.value)}
+                        placeholder="Search services..."
+                        className="w-full pl-9 pr-3.5 py-2 rounded-[10px] bg-white border border-slate-200 text-xs sm:text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                      />
+                    </label>
+                    <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-[10px] p-1">
+                      {(['all', 'active', 'paused'] as const).map((status) => (
+                        <button
+                          key={status}
+                          type="button"
+                          onClick={() => setServiceStatusFilter(status)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-semibold capitalize transition-colors ${
+                            serviceStatusFilter === status
+                              ? 'bg-[#0B192C] text-white'
+                              : 'text-slate-600 hover:text-[#0B192C]'
+                          }`}
+                        >
+                          {status}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                ))}
+
+                  <p className="text-xs text-slate-500">
+                    Price edits sync to new requests &amp; OHIS AI · existing orders keep quoted amounts.
+                  </p>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                  {filteredServices.length === 0 ? (
+                    <div className="p-12 text-center space-y-3">
+                      <p className="text-sm font-semibold text-[#0B192C]">
+                        No services in this view yet
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingService(null);
+                          setServiceModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add First Service</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-[#F8FBFE] border-b border-slate-200">
+                        <tr>
+                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                            Service
+                          </th>
+                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                            Category &amp; Mode
+                          </th>
+                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
+                            Base Price (Click to Edit)
+                          </th>
+                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                            Status
+                          </th>
+                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
+                            Manage
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-sm">
+                        {filteredServices.map((srv) => {
+                          const isActive = srv.isActive !== false;
+                          const isInlineEditing = inlinePriceId === srv.id;
+                          return (
+                            <tr
+                              key={srv.id}
+                              className={`hover:bg-[#F8FBFE] transition-colors ${
+                                !isActive ? 'opacity-65' : ''
+                              }`}
+                            >
+                              <td className="px-5 py-3.5">
+                                <div className="flex items-start gap-3">
+                                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F0F9FF] text-[#00668A] shrink-0 mt-0.5">
+                                    <ServiceIcon iconKey={srv.iconKey} className="w-4 h-4" />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="font-semibold text-[#0B192C] leading-snug">
+                                      {srv.name}
+                                    </p>
+                                    <p className="text-xs text-slate-500 mt-0.5">
+                                      {srv.shortSubtitle} · {srv.turnaround}
+                                      {srv.addons.length > 0
+                                        ? ` · ${srv.addons.length} ${
+                                            srv.addons.length === 1 ? 'add-on' : 'add-ons'
+                                          }`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-5 py-3.5 whitespace-nowrap">
+                                <p className="text-xs font-semibold text-[#0B192C]">{srv.category}</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                  {srv.quoteMode}
+                                  {srv.expressFee > 0
+                                    ? ` · Express +${formatNaira(srv.expressFee)}`
+                                    : ''}
+                                </p>
+                              </td>
+                              <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                {isInlineEditing ? (
+                                  <form
+                                    className="inline-flex items-center gap-1.5 justify-end"
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      const parsed = Number(inlinePriceVal.replace(/[^0-9]/g, ''));
+                                      if (parsed >= 100) {
+                                        void adminUpdateServicePrice(srv.id, parsed);
+                                      }
+                                      setInlinePriceId(null);
+                                    }}
+                                  >
+                                    <input
+                                      type="number"
+                                      min={100}
+                                      step={100}
+                                      autoFocus
+                                      value={inlinePriceVal}
+                                      onChange={(e) => setInlinePriceVal(e.target.value)}
+                                      className="w-24 px-2 py-1 rounded-md border border-[#00668A] font-mono text-xs tabular-nums text-right focus:outline-none"
+                                    />
+                                    <button
+                                      type="submit"
+                                      aria-label="Save price"
+                                      className="p-1.5 rounded-md bg-[#00668A] text-white"
+                                    >
+                                      <Check className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label="Cancel price edit"
+                                      onClick={() => setInlinePriceId(null)}
+                                      className="p-1.5 rounded-md border border-slate-200 text-slate-500"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </form>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setInlinePriceId(srv.id);
+                                      setInlinePriceVal(String(srv.basePrice));
+                                    }}
+                                    className="font-mono text-sm font-bold text-[#00668A] tabular-nums hover:underline"
+                                  >
+                                    {srv.quoteMode === 'Owner Quote'
+                                      ? `From ${formatNaira(srv.basePrice)}`
+                                      : formatNaira(srv.basePrice)}
+                                  </button>
+                                )}
+                              </td>
+                              <td className="px-5 py-3.5 whitespace-nowrap">
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    isActive ? 'text-[#16A34A]' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {isActive ? 'Active' : 'Paused'}
+                                </span>
+                              </td>
+                              <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingService(srv);
+                                      setServiceModalOpen(true);
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A]"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={isActive ? 'Pause service' : 'Activate service'}
+                                    onClick={() => void adminToggleServiceActive(srv.id, !isActive)}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-[#00668A] hover:text-[#00668A]"
+                                  >
+                                    {isActive ? (
+                                      <PauseCircle className="w-4 h-4" />
+                                    ) : (
+                                      <PlayCircle className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Remove or archive service"
+                                    onClick={() => void adminDeleteService(srv.id)}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-red-300 hover:text-red-600"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 4: CUSTOMERS DIRECTORY
+             ================================================================ */}
+          {activeTab === 'customers' && (
+            <section className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {customers.length} registered {customers.length === 1 ? 'customer' : 'customers'}
+                </p>
+                <label className="relative flex items-center sm:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Search customer name or email..."
+                    className="w-full pl-9 pr-3.5 py-2 rounded-[10px] bg-white border border-slate-200 text-xs sm:text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                {filteredCustomers.length === 0 ? (
+                  <div className="p-12 text-center">
+                    <p className="text-sm font-semibold text-[#0B192C]">No customers found</p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Registered customers appear here automatically when they sign up via Clerk.
+                    </p>
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-[#F8FBFE] border-b border-slate-200">
+                      <tr>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Customer</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Email</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                          Orders
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                          Total Paid
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Joined</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredCustomers.map((c) => (
+                        <tr key={c.clerkUserId} className="hover:bg-[#F8FBFE]">
+                          <td className="px-5 py-3.5 font-semibold text-[#0B192C] whitespace-nowrap">
+                            {c.fullName}
+                          </td>
+                          <td className="px-5 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                            {c.email}
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-mono text-xs tabular-nums">
+                            {c.ordersCount}
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-mono text-xs font-semibold tabular-nums text-[#0B192C]">
+                            {formatNaira(c.totalSpent)}
+                          </td>
+                          <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">
+                            {c.joinedAt}
+                          </td>
+                          <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrderSearch(c.fullName);
+                                setOrderFilter('all');
+                                handleTabSelect('orders');
+                              }}
+                              className="text-xs font-semibold text-[#00668A] hover:underline"
+                            >
+                              View Orders
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </section>
-          </div>
+          )}
+
+          {/* ================================================================
+              TAB 5: MESSAGES & ESCALATIONS INBOX
+             ================================================================ */}
+          {activeTab === 'messages' && (
+            <div className="space-y-6">
+              {/* Escalations Queue */}
+              {escalations.length > 0 && (
+                <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-6 py-3.5 border-b border-slate-200 bg-[#F8FBFE] flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Headset className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-[#0B192C]">
+                        OHIS Escalation Queue ({openEscalations.length} Open)
+                      </h2>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {escalations.map((esc) => (
+                      <div
+                        key={esc.id}
+                        className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#0B192C]">
+                            {esc.customerName} · {esc.topic}
+                          </p>
+                          <p className="text-xs text-slate-600 mt-0.5">{esc.summary}</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            <span
+                              className={
+                                esc.status === 'Open'
+                                  ? 'text-[#D97706] font-semibold'
+                                  : 'text-[#16A34A] font-semibold'
+                              }
+                            >
+                              {esc.status}
+                            </span>{' '}
+                            · {esc.createdAt}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {esc.threadId && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveThreadId(esc.threadId!)}
+                              className="px-3 py-1.5 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E]"
+                            >
+                              Open Thread
+                            </button>
+                          )}
+                          {esc.status === 'Open' && (
+                            <button
+                              type="button"
+                              onClick={() => void adminResolveEscalation(esc.id)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:border-[#16A34A] hover:text-[#16A34A]"
+                            >
+                              Resolve
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Two-Pane Conversation Workspace */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 bg-white border border-slate-200 rounded-2xl overflow-hidden min-h-[460px]">
+                <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 divide-y divide-slate-100">
+                  {threads.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No active customer threads yet.
+                    </div>
+                  ) : (
+                    threads.map((t) => {
+                      const selected = activeThread?.id === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setActiveThreadId(t.id)}
+                          className={`w-full text-left px-5 py-4 transition-colors ${
+                            selected ? 'bg-[#F0F9FF]' : 'hover:bg-[#F8FBFE]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[11px] font-semibold text-[#00668A]">
+                              {t.eyebrow}
+                            </span>
+                            <span className="text-[11px] text-slate-400">{t.lastUpdated}</span>
+                          </div>
+                          <p className="text-sm font-semibold text-[#0B192C] truncate mt-1">
+                            {t.title}
+                          </p>
+                          <p className="text-xs text-slate-500 truncate mt-0.5">{t.subtitle}</p>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="lg:col-span-8 flex flex-col">
+                  {activeThread ? (
+                    <>
+                      <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE]">
+                        <p className="font-mono text-[11px] font-semibold text-[#00668A]">
+                          {activeThread.eyebrow}
+                        </p>
+                        <h3 className="text-sm font-bold text-[#0B192C] mt-0.5">
+                          {activeThread.title}
+                        </h3>
+                      </div>
+
+                      <div className="flex-1 p-6 space-y-3 overflow-y-auto max-h-[380px]">
+                        {activeThread.messages.map((msg) => {
+                          const isOwnerMsg = msg.sender === 'specialist';
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`flex flex-col ${isOwnerMsg ? 'items-end' : 'items-start'}`}
+                            >
+                              <div
+                                className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                                  isOwnerMsg
+                                    ? 'bg-[#0B192C] text-white'
+                                    : msg.sender === 'assistant'
+                                    ? 'bg-[#F0F9FF] border border-sky-200/70 text-[#0B192C]'
+                                    : 'bg-slate-100 text-[#0B192C]'
+                                }`}
+                              >
+                                <p
+                                  className={`text-[11px] font-semibold mb-1 ${
+                                    isOwnerMsg ? 'text-[#38BDF8]' : 'text-[#00668A]'
+                                  }`}
+                                >
+                                  {msg.senderLabel} · {msg.timestamp}
+                                </p>
+                                <p className="whitespace-pre-wrap">{msg.text}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <form
+                        onSubmit={handleReplySubmit}
+                        className="p-4 border-t border-slate-200 bg-[#F8FBFE] flex items-center gap-2.5"
+                      >
+                        <input
+                          type="text"
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          placeholder="Reply directly to customer as OHIS Cyber Space Owner..."
+                          className="flex-1 px-4 py-2.5 rounded-[10px] bg-white border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={sendingReply || !replyText.trim()}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold hover:bg-[#00516E] disabled:opacity-50"
+                        >
+                          <Send className="w-4 h-4" aria-hidden="true" />
+                          <span>Reply</span>
+                        </button>
+                      </form>
+                    </>
+                  ) : (
+                    <div className="flex-1 flex items-center justify-center p-10 text-xs text-slate-500">
+                      Select a conversation thread to reply.
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB 6: TEAM & ACCESS (PROPOSAL SECTION 10.9)
+             ================================================================ */}
+          {activeTab === 'team' && (
+            <div className="space-y-6">
+              <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
+                <h2 className="font-display text-base font-bold text-[#0B192C]">
+                  Primary Owner Handover
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  Owner privileges are enforced server-side from your{' '}
+                  <span className="font-mono text-xs bg-[#F0F9FF] text-[#00668A] px-1.5 py-0.5 rounded">
+                    OWNER_EMAILS
+                  </span>{' '}
+                  environment variable (currently defaulting to{' '}
+                  <span className="font-mono text-xs text-[#0B192C]">mularn622@gmail.com</span>).
+                  When you hand over the platform to the client, simply update{' '}
+                  <span className="font-mono text-xs">OWNER_EMAILS</span> in Settings &gt; Secrets
+                  to the client&rsquo;s email address — no code edits required.
+                </p>
+              </section>
+
+              <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE]">
+                  <h2 className="font-display text-base font-bold text-[#0B192C]">
+                    Registered Accounts &amp; Roles
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Promote trusted team members to Staff to help process orders, or keep them as regular Customers.
+                  </p>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-[#F8FBFE]/60 border-b border-slate-200">
+                      <tr>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Name</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Email</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Role</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                          Access Control
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {teamMembers.map((member) => {
+                        const isSelf = member.clerkUserId === currentUserProfile?.clerkUserId;
+                        const locked = isSelf || member.isProtectedOwner || !isOwnerRole;
+                        return (
+                          <tr key={member.clerkUserId} className="hover:bg-[#F8FBFE]">
+                            <td className="px-5 py-3.5 font-semibold text-[#0B192C] whitespace-nowrap">
+                              {member.fullName}
+                            </td>
+                            <td className="px-5 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                              {member.email}
+                            </td>
+                            <td className="px-5 py-3.5 whitespace-nowrap">
+                              <span
+                                className={`text-xs font-semibold capitalize ${
+                                  member.role === 'owner'
+                                    ? 'text-[#00668A]'
+                                    : member.role === 'staff'
+                                    ? 'text-[#16A34A]'
+                                    : 'text-slate-500'
+                                }`}
+                              >
+                                {member.role}
+                                {member.isProtectedOwner ? ' · Primary' : ''}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                              {locked ? (
+                                <span className="text-xs text-slate-400">
+                                  {isSelf ? 'Current account' : 'Protected'}
+                                </span>
+                              ) : (
+                                <select
+                                  aria-label={`Change role for ${member.fullName}`}
+                                  value={member.role}
+                                  onChange={(e) =>
+                                    void adminUpdateMemberRole(
+                                      member.clerkUserId,
+                                      e.target.value as UserRole
+                                    )
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                                >
+                                  <option value="customer">Customer</option>
+                                  <option value="staff">Staff</option>
+                                  <option value="owner">Owner</option>
+                                </select>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          )}
         </main>
       </div>
 
-      {/* Issue Quote Modal */}
-      {quoteOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-ink/45 p-4">
-          <form
-            onSubmit={handleIssueQuoteSubmit}
-            className="w-full max-w-md bg-surface rounded-2xl border border-outline-variant p-6 flex flex-col gap-4 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-headline text-xl font-bold text-on-surface">
-                Issue Quotation · {quoteOrder.id}
-              </h3>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setQuoteOrder(null)}
-                className="p-1 text-on-surface-variant hover:text-on-surface"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-sm text-on-surface-variant">
-              {quoteOrder.customerName} — {quoteOrder.serviceTitle}
-            </p>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface">Quote Amount (₦)</span>
-              <input
-                type="number"
-                min={500}
-                step={500}
-                value={quoteAmount}
-                onChange={(e) => setQuoteAmount(e.target.value)}
-                required
-                className="px-3.5 py-2.5 rounded-[10px] border border-outline-variant font-mono text-sm focus:border-primary focus:outline-none"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface">Line Item Description</span>
-              <input
-                type="text"
-                value={quoteNote}
-                onChange={(e) => setQuoteNote(e.target.value)}
-                placeholder="e.g. Responsive landing page + WhatsApp integration"
-                className="px-3.5 py-2.5 rounded-[10px] border border-outline-variant text-sm focus:border-primary focus:outline-none"
-              />
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setQuoteOrder(null)}
-                className="px-4 py-2 rounded-[10px] border border-outline-variant text-sm font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-sm font-semibold hover:opacity-90"
-              >
-                Send Quote
-              </button>
-            </div>
-          </form>
-        </div>
+      {/* Modals & Drawers */}
+      {selectedOrder && (
+        <OrderDetailDrawer
+          order={selectedOrder}
+          onClose={() => setSelectedOrderId(null)}
+          onIssueQuote={adminIssueQuote}
+          onSetStage={adminSetOrderStage}
+          onUploadDeliverable={(orderId, name, rawFile) =>
+            adminAdvanceStage(orderId, name, rawFile)
+          }
+          onDownloadFile={downloadOrderFile}
+          onSendReminder={adminSendReminder}
+        />
       )}
 
-      {/* Upload Deliverable Modal */}
-      {deliverOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-ink/45 p-4">
-          <form
-            onSubmit={handleDeliverSubmit}
-            className="w-full max-w-md bg-surface rounded-2xl border border-outline-variant p-6 flex flex-col gap-4 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-headline text-xl font-bold text-on-surface">
-                Upload Deliverable
-              </h3>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setDeliverOrder(null)}
-                className="p-1 text-on-surface-variant hover:text-on-surface"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-sm text-on-surface-variant">
-              Move <span className="font-mono">{deliverOrder.id}</span> to Awaiting Customer Review and attach the completed file name.
-            </p>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-on-surface">Deliverable File Name</span>
-              <input
-                type="text"
-                value={deliverFileName}
-                onChange={(e) => setDeliverFileName(e.target.value)}
-                required
-                className="px-3.5 py-2.5 rounded-[10px] border border-outline-variant font-mono text-sm focus:border-primary focus:outline-none"
-              />
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeliverOrder(null)}
-                className="px-4 py-2 rounded-[10px] border border-outline-variant text-sm font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-sm font-semibold hover:opacity-90"
-              >
-                Publish for Review
-              </button>
-            </div>
-          </form>
-        </div>
+      {serviceModalOpen && (
+        <ServiceEditorModal
+          initialService={editingService}
+          categories={categories}
+          onClose={() => {
+            setServiceModalOpen(false);
+            setEditingService(null);
+          }}
+          onSave={handleSaveService}
+          onOpenNewCategory={() => {
+            setEditingCategory(null);
+            setCategoryModalOpen(true);
+          }}
+        />
       )}
 
-      {/* Add Service Modal */}
-      {addServiceOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-ink/45 p-4">
-          <form
-            onSubmit={handleAddServiceSubmit}
-            className="w-full max-w-lg bg-surface rounded-2xl border border-outline-variant p-6 flex flex-col gap-4 shadow-xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-headline text-xl font-bold text-on-surface">
-                Add New Service
-              </h3>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setAddServiceOpen(false)}
-                className="p-1 text-on-surface-variant hover:text-on-surface"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-xs font-semibold text-on-surface">Service Name</span>
-                <input
-                  type="text"
-                  required
-                  value={newSvcName}
-                  onChange={(e) => setNewSvcName(e.target.value)}
-                  placeholder="e.g. Scholarship Essay Editing"
-                  className="px-3.5 py-2 rounded-[10px] border border-outline-variant text-sm focus:border-primary focus:outline-none"
-                />
-              </label>
-
-              <label className="sm:col-span-2 flex flex-col gap-1">
-                <span className="text-xs font-semibold text-on-surface">Short Subtitle</span>
-                <input
-                  type="text"
-                  value={newSvcSubtitle}
-                  onChange={(e) => setNewSvcSubtitle(e.target.value)}
-                  placeholder="e.g. Grammar, tone & structure polish"
-                  className="px-3.5 py-2 rounded-[10px] border border-outline-variant text-sm focus:border-primary focus:outline-none"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-on-surface">Category</span>
-                <select
-                  value={newSvcCategory}
-                  onChange={(e) => setNewSvcCategory(e.target.value as ServiceCategory)}
-                  className="px-3 py-2 rounded-[10px] border border-outline-variant text-sm focus:border-primary focus:outline-none"
-                >
-                  <option>School &amp; Educational</option>
-                  <option>Online Applications</option>
-                  <option>Typing &amp; Documents</option>
-                  <option>Graphics &amp; Design</option>
-                  <option>Web &amp; Technology</option>
-                  <option>Data &amp; Research</option>
-                  <option>Computer Assistance</option>
-                  <option>Other Digital Services</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-on-surface">Quote Mode</span>
-                <select
-                  value={newSvcMode}
-                  onChange={(e) => setNewSvcMode(e.target.value as QuoteMode)}
-                  className="px-3 py-2 rounded-[10px] border border-outline-variant text-sm focus:border-primary focus:outline-none"
-                >
-                  <option value="Automatic">Automatic</option>
-                  <option value="Per-Page">Per-Page</option>
-                  <option value="Owner Quote">Owner Quote</option>
-                </select>
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-on-surface">Base Price (₦)</span>
-                <input
-                  type="number"
-                  min={500}
-                  step={500}
-                  required
-                  value={newSvcPrice}
-                  onChange={(e) => setNewSvcPrice(e.target.value)}
-                  className="px-3.5 py-2 rounded-[10px] border border-outline-variant font-mono text-sm focus:border-primary focus:outline-none"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold text-on-surface">Turnaround</span>
-                <input
-                  type="text"
-                  value={newSvcTurnaround}
-                  onChange={(e) => setNewSvcTurnaround(e.target.value)}
-                  className="px-3.5 py-2 rounded-[10px] border border-outline-variant text-sm focus:border-primary focus:outline-none"
-                />
-              </label>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setAddServiceOpen(false)}
-                className="px-4 py-2 rounded-[10px] border border-outline-variant text-sm font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-[10px] bg-primary text-on-primary text-sm font-semibold hover:opacity-90"
-              >
-                Add to Catalogue
-              </button>
-            </div>
-          </form>
-        </div>
+      {categoryModalOpen && (
+        <CategoryEditorModal
+          initialCategory={editingCategory}
+          onClose={() => {
+            setCategoryModalOpen(false);
+            setEditingCategory(null);
+          }}
+          onCreate={adminCreateCategory}
+          onUpdate={adminUpdateCategory}
+        />
       )}
     </div>
   );

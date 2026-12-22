@@ -19,39 +19,53 @@ function formatBytes(bytes: number): string {
 }
 
 export function RequestSubmissionPage() {
-  const { services, selectedServiceId, navigate, submitServiceRequest } = useApp();
+  const { services, selectedServiceId, isLiveBackend, navigate, submitServiceRequest } = useApp();
+  const activeServices = useMemo(() => {
+    const list = services.filter((s) => s.isActive !== false);
+    return list.length > 0 ? list : services;
+  }, [services]);
   const [serviceId, setServiceId] = useState<string>(
-    services.some((s) => s.id === selectedServiceId) ? selectedServiceId : services[0].id
+    activeServices.some((s) => s.id === selectedServiceId)
+      ? selectedServiceId
+      : activeServices[0].id
   );
   const [speed, setSpeed] = useState<'Standard' | 'Express'>('Standard');
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>(() => {
-    const first = services.find((s) => s.id === selectedServiceId) ?? services[0];
+    const first = activeServices.find((s) => s.id === selectedServiceId) ?? activeServices[0];
     return first.addons[0] ? [first.addons[0].id] : [];
   });
   const [notes, setNotes] = useState(
-    'Targeting Junior Data Analyst roles in Lagos. Please highlight my Python, SQL, and NYSC internship experience.'
+    isLiveBackend
+      ? ''
+      : 'Targeting Junior Data Analyst roles in Lagos. Please highlight my Python, SQL, and NYSC internship experience.'
   );
-  const [files, setFiles] = useState<OrderFile[]>([
-    {
-      id: 'draft-init',
-      name: 'Amina_Bello_Draft_CV.docx',
-      sizeLabel: '420 KB',
-      uploadedAt: 'Just now',
-      uploadedBy: 'customer',
-      kind: 'input',
-    },
-  ]);
+  const [files, setFiles] = useState<OrderFile[]>(() =>
+    isLiveBackend
+      ? []
+      : [
+          {
+            id: 'draft-init',
+            name: 'Amina_Bello_Draft_CV.docx',
+            sizeLabel: '420 KB',
+            uploadedAt: 'Just now',
+            uploadedBy: 'customer',
+            kind: 'input',
+          },
+        ]
+  );
+  const [rawFilesById, setRawFilesById] = useState<Record<string, File>>({});
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeService = useMemo(
-    () => services.find((s) => s.id === serviceId) ?? services[0],
-    [services, serviceId]
+    () => activeServices.find((s) => s.id === serviceId) ?? activeServices[0],
+    [activeServices, serviceId]
   );
 
   const handleServiceChange = (nextId: string) => {
     setServiceId(nextId);
-    const nextSvc = services.find((s) => s.id === nextId);
+    const nextSvc = activeServices.find((s) => s.id === nextId);
     setSelectedAddonIds(nextSvc?.addons[0] ? [nextSvc.addons[0].id] : []);
   };
 
@@ -64,20 +78,32 @@ export function RequestSubmissionPage() {
   const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files;
     if (!list || list.length === 0) return;
-    const added: OrderFile[] = Array.from(list).map((f) => ({
-      id: `up-${Date.now()}-${f.name}`,
-      name: f.name,
-      sizeLabel: formatBytes(f.size),
-      uploadedAt: 'Just now',
-      uploadedBy: 'customer',
-      kind: 'input',
-    }));
-    setFiles((prev) => [...prev, ...added]);
+    const addedFiles: OrderFile[] = [];
+    const addedRaw: Record<string, File> = {};
+    Array.from(list).forEach((f, idx) => {
+      const id = `up-${Date.now()}-${idx}-${f.name}`;
+      addedFiles.push({
+        id,
+        name: f.name,
+        sizeLabel: formatBytes(f.size),
+        uploadedAt: 'Just now',
+        uploadedBy: 'customer',
+        kind: 'input',
+      });
+      addedRaw[id] = f;
+    });
+    setFiles((prev) => [...prev, ...addedFiles]);
+    setRawFilesById((prev) => ({ ...prev, ...addedRaw }));
     e.target.value = '';
   };
 
   const removeFile = (id: string) => {
     setFiles((prev) => prev.filter((f) => f.id !== id));
+    setRawFilesById((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
   };
 
   const selectedAddons = activeService.addons.filter((a) => selectedAddonIds.includes(a.id));
@@ -87,21 +113,34 @@ export function RequestSubmissionPage() {
     expressCost +
     selectedAddons.reduce((sum, a) => sum + a.price, 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!notes.trim()) {
       setErrorMsg('Please briefly describe your requirements before submitting.');
       return;
     }
     setErrorMsg(null);
-    submitServiceRequest({
-      serviceId: activeService.id,
-      speed,
-      addonIds: selectedAddonIds,
-      notes,
-      files,
-    });
-    navigate('quotations');
+    setSubmitting(true);
+    try {
+      const rawFiles = files
+        .map((f) => rawFilesById[f.id])
+        .filter((f): f is File => Boolean(f));
+      const result = await submitServiceRequest({
+        serviceId: activeService.id,
+        speed,
+        addonIds: selectedAddonIds,
+        notes,
+        files,
+        rawFiles,
+      });
+      navigate(result.quoteId ? 'quotations' : 'order-tracking', { orderId: result.orderId });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Could not submit your request. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -163,7 +202,7 @@ export function RequestSubmissionPage() {
                   onChange={(e) => handleServiceChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-[10px] bg-surface-container-lowest border border-outline-variant text-on-surface text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
                 >
-                  {services.map((s) => (
+                  {activeServices.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} (From {formatNaira(s.basePrice)})
                     </option>
@@ -332,9 +371,10 @@ export function RequestSubmissionPage() {
               </p>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap hover:opacity-90 transition-opacity"
+                disabled={submitting}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap hover:opacity-90 disabled:opacity-55 transition-opacity"
               >
-                <span>Submit Request &amp; Get Quote</span>
+                <span>{submitting ? 'Submitting & Uploading...' : 'Submit Request & Get Quote'}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>

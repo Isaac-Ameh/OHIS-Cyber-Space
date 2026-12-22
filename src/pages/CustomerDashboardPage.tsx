@@ -10,14 +10,32 @@ import { formatNaira } from '../data/seed';
 import { PortalLayout } from '../components/PortalLayout';
 
 export function CustomerDashboardPage() {
-  const { orders, quotations, unreadMessagesCount, pendingQuotesCount, navigate } = useApp();
+  const {
+    orders,
+    quotations,
+    unreadMessagesCount,
+    pendingQuotesCount,
+    isLiveBackend,
+    currentUserProfile,
+    navigate,
+  } = useApp();
 
-  const customerOrders = orders.filter((o) => o.customerName === 'Amina Bello');
+  const customerOrders = isLiveBackend
+    ? currentUserProfile
+      ? orders.filter((o) => !o.customerId || o.customerId === currentUserProfile.clerkUserId)
+      : orders
+    : orders.filter((o) => o.customerName === 'Amina Bello');
   const completedCount = customerOrders.filter((o) => o.stageIndex === 10).length;
   const activeOrders = customerOrders.filter((o) => o.stageIndex < 10);
   const outstandingBalance = quotations
-    .filter((q) => q.customerName === 'Amina Bello' && q.status === 'Awaiting Approval')
+    .filter((q) =>
+      isLiveBackend
+        ? q.status === 'Awaiting Approval'
+        : q.customerName === 'Amina Bello' && q.status === 'Awaiting Approval'
+    )
     .reduce((sum, q) => sum + q.amount, 0);
+  const firstName =
+    (currentUserProfile?.fullName || 'Amina Bello').split(' ')[0] || 'there';
 
   const statusTone = (label: string) => {
     if (label === 'Completed') return 'text-success font-semibold';
@@ -32,7 +50,7 @@ export function CustomerDashboardPage() {
         <section className="bg-surface-container border border-outline-variant rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="font-headline text-2xl md:text-3xl font-bold text-on-surface">
-              Welcome back, Amina
+              Welcome back, {firstName}
             </h2>
             <p className="text-sm text-on-surface-variant mt-1">
               You have {pendingQuotesCount} quotation{pendingQuotesCount === 1 ? '' : 's'} awaiting approval and {activeOrders.length} active order{activeOrders.length === 1 ? '' : 's'} in progress.
@@ -56,10 +74,12 @@ export function CustomerDashboardPage() {
               <Package className="w-4 h-4 text-primary" aria-hidden="true" />
             </div>
             <p className="font-headline text-4xl font-bold text-on-surface tabular-nums">
-              {customerOrders.length + 9 - (completedCount > 0 ? 1 : 0)}
+              {isLiveBackend
+                ? customerOrders.length
+                : customerOrders.length + 9 - (completedCount > 0 ? 1 : 0)}
             </p>
             <p className="text-xs text-on-surface-variant tabular-nums">
-              {8 + completedCount} completed
+              {isLiveBackend ? completedCount : 8 + completedCount} completed
             </p>
           </div>
 

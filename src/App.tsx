@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { AuthBridgeProvider } from './context/AuthBridge';
 import { AppProvider, useApp } from './context/AppContext';
+import { AuthGate } from './components/AuthGate';
 import { OhisChatWidget } from './components/OhisChatWidget';
 import { ToastBanner } from './components/ToastBanner';
 import { HomePage } from './pages/HomePage';
@@ -27,19 +29,54 @@ function AppRouter() {
       case 'service-details':
         return <ServiceDetailsPage />;
       case 'request':
-        return <RequestSubmissionPage />;
+        return (
+          <AuthGate
+            title="Sign in to submit your service request"
+            subtitle="Create a free account or sign in so your instructions, uploaded documents, and quotations stay private inside your OHIS Cyber Space portal."
+          >
+            <RequestSubmissionPage />
+          </AuthGate>
+        );
       case 'customer-dashboard':
-        return <CustomerDashboardPage />;
+        return (
+          <AuthGate>
+            <CustomerDashboardPage />
+          </AuthGate>
+        );
       case 'order-tracking':
-        return <OrderTrackingPage />;
+        return (
+          <AuthGate>
+            <OrderTrackingPage />
+          </AuthGate>
+        );
       case 'quotations':
-        return <QuotationsPage />;
+        return (
+          <AuthGate>
+            <QuotationsPage />
+          </AuthGate>
+        );
       case 'payments':
-        return <PaymentsPage />;
+        return (
+          <AuthGate>
+            <PaymentsPage />
+          </AuthGate>
+        );
       case 'messaging':
-        return <MessagingPage />;
+        return (
+          <AuthGate>
+            <MessagingPage />
+          </AuthGate>
+        );
       case 'admin-dashboard':
-        return <AdminDashboardPage />;
+        return (
+          <AuthGate
+            requireAdmin
+            title="Sign in to OHIS Cyber Space Administration"
+            subtitle="Owner or authorised staff sign-in is required to manage incoming orders, pricing rules, and customer escalations."
+          >
+            <AdminDashboardPage />
+          </AuthGate>
+        );
       case 'home':
       default:
         return <HomePage />;
@@ -55,10 +92,12 @@ function AppRouter() {
 
 export default function App() {
   return (
-    <AppProvider>
-      <AppRouter />
-      <OhisChatWidget />
-      <ToastBanner />
-    </AppProvider>
+    <AuthBridgeProvider>
+      <AppProvider>
+        <AppRouter />
+        <OhisChatWidget />
+        <ToastBanner />
+      </AppProvider>
+    </AuthBridgeProvider>
   );
 }

@@ -1,0 +1,227 @@
+import React, { useState } from 'react';
+import { X } from 'lucide-react';
+import type { ServiceCategoryItem, ServiceIconKey } from '../../data/types';
+import { ServiceIcon } from '../ServiceIcon';
+
+const ICON_OPTIONS: { key: ServiceIconKey; label: string }[] = [
+  { key: 'school', label: 'Academic' },
+  { key: 'how_to_reg', label: 'Applications' },
+  { key: 'description', label: 'Documents' },
+  { key: 'palette', label: 'Design' },
+  { key: 'globe', label: 'Web' },
+  { key: 'analytics', label: 'Data' },
+  { key: 'laptop', label: 'Computer' },
+  { key: 'code', label: 'Code' },
+  { key: 'mail', label: 'Digital' },
+];
+
+interface CategoryEditorModalProps {
+  initialCategory: ServiceCategoryItem | null;
+  onClose: () => void;
+  onCreate: (payload: Omit<ServiceCategoryItem, 'id' | 'sortOrder' | 'isActive'>) => Promise<boolean>;
+  onUpdate: (
+    categoryId: string,
+    updates: Partial<Omit<ServiceCategoryItem, 'id' | 'name'>>
+  ) => Promise<boolean>;
+}
+
+export function CategoryEditorModal({
+  initialCategory,
+  onClose,
+  onCreate,
+  onUpdate,
+}: CategoryEditorModalProps) {
+  const isEditing = Boolean(initialCategory);
+  const [name, setName] = useState(initialCategory?.name ?? '');
+  const [displayTitle, setDisplayTitle] = useState(initialCategory?.displayTitle ?? '');
+  const [description, setDescription] = useState(initialCategory?.description ?? '');
+  const [image, setImage] = useState(initialCategory?.image ?? '');
+  const [iconKey, setIconKey] = useState<ServiceIconKey>(
+    initialCategory?.iconKey ?? 'description'
+  );
+  const [isActive, setIsActive] = useState(initialCategory?.isActive !== false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!isEditing && trimmedName.length < 2) {
+      setError('Category name must be at least 2 characters.');
+      return;
+    }
+    const trimmedImage = image.trim();
+    if (trimmedImage && !trimmedImage.startsWith('https://')) {
+      setError('Cover image URL must begin with https:// (or leave blank for a clean sky-blue cover).');
+      return;
+    }
+
+    setError(null);
+    setSaving(true);
+    try {
+      let ok = false;
+      if (isEditing && initialCategory) {
+        ok = await onUpdate(initialCategory.id, {
+          displayTitle: displayTitle.trim() || initialCategory.name,
+          description:
+            description.trim() || `Digital services under ${initialCategory.name}.`,
+          image: trimmedImage,
+          imageAlt: `${displayTitle.trim() || initialCategory.name} at OHIS Cyber Space`,
+          iconKey,
+          isActive,
+        });
+      } else {
+        ok = await onCreate({
+          name: trimmedName,
+          displayTitle: displayTitle.trim() || trimmedName,
+          description: description.trim() || `Digital services under ${trimmedName}.`,
+          image: trimmedImage,
+          imageAlt: `${displayTitle.trim() || trimmedName} at OHIS Cyber Space`,
+          iconKey,
+        });
+      }
+      if (ok) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B192C]/50 backdrop-blur-[2px] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Edit Category' : 'Create Category'}
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+      >
+        <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE] flex items-center justify-between">
+          <div>
+            <h3 className="font-display text-lg font-bold text-[#0B192C]">
+              {isEditing ? `Edit Category` : 'New Service Category'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Appears across the homepage, Service Catalogue filters, and OHIS AI guidance.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close category modal"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0B192C]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+              {error}
+            </div>
+          )}
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[#0B192C]">Short Category Name *</span>
+            <input
+              type="text"
+              required
+              disabled={isEditing}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Business & CAC Filing"
+              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] disabled:bg-slate-50 disabled:text-slate-500 focus:border-[#00668A] focus:outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[#0B192C]">Display Heading</span>
+            <input
+              type="text"
+              value={displayTitle}
+              onChange={(e) => setDisplayTitle(e.target.value)}
+              placeholder="e.g. Business Registration & Corporate Filing"
+              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[#0B192C]">Short Description</span>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Summarise the services grouped in this category..."
+              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-[#0B192C]">
+              Cover Image URL (Optional https:// link)
+            </span>
+            <input
+              type="url"
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+              placeholder="https://images.unsplash.com/..."
+              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+            />
+          </label>
+
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-[#0B192C]">Category Icon</span>
+            <div className="flex flex-wrap gap-1.5">
+              {ICON_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setIconKey(opt.key)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                    iconKey === opt.key
+                      ? 'bg-[#0B192C] text-white border-[#0B192C]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-[#00668A]'
+                  }`}
+                >
+                  <ServiceIcon iconKey={opt.key} className="w-3.5 h-3.5" />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isEditing && (
+            <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-medium text-slate-700 pt-1">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+                className="accent-[#00668A] w-4 h-4 rounded"
+              />
+              <span>Visible on public homepage and Service Catalogue</span>
+            </label>
+          )}
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-200 bg-[#F8FBFE] flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-[10px] border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold hover:bg-[#00516E] disabled:opacity-55"
+          >
+            {saving ? 'Saving...' : isEditing ? 'Save Category' : 'Create Category'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

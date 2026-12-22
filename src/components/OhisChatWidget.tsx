@@ -206,7 +206,7 @@ export function OhisChatWidget() {
     setDraft('');
   };
 
-  const handleEscalate = () => {
+  const handleEscalate = async () => {
     const recentUserNotes = messages
       .filter((m) => m.role === 'user')
       .slice(-3)
@@ -217,9 +217,13 @@ export function OhisChatWidget() {
       ? `Escalated from OHIS chat: "${recentUserNotes.slice(0, 240)}"`
       : 'Customer requested human support via OHIS chat widget.';
 
-    escalateToOwner('Support Escalation via OHIS', summary, 'thread-ai-data');
+    const targetThreadId = await escalateToOwner(
+      'Support Escalation via OHIS',
+      summary,
+      'thread-ai-data'
+    );
     setOpen(false);
-    navigate('messaging', { threadId: 'thread-ai-data' });
+    navigate('messaging', { threadId: targetThreadId || 'thread-ai-data' });
     showToast('Connected your chat summary to OHIS Cyber Space human support.', 'success');
   };
 

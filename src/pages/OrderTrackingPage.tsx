@@ -22,34 +22,50 @@ export function OrderTrackingPage() {
   const {
     orders,
     selectedOrderId,
+    isLiveBackend,
+    currentUserProfile,
     navigate,
     uploadOrderFile,
+    downloadOrderFile,
     confirmOrderDelivery,
     requestOrderRevision,
-    showToast,
   } = useApp();
   const [revisionNote, setRevisionNote] = useState('');
   const [showRevisionInput, setShowRevisionInput] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const customerOrders = orders.filter((o) => o.customerName === 'Amina Bello');
+  const customerOrders = isLiveBackend
+    ? currentUserProfile
+      ? orders.filter((o) => !o.customerId || o.customerId === currentUserProfile.clerkUserId)
+      : orders
+    : orders.filter((o) => o.customerName === 'Amina Bello');
   const activeOrder =
     customerOrders.find((o) => o.id === selectedOrderId) ??
     orders.find((o) => o.id === selectedOrderId) ??
     customerOrders[0];
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !activeOrder) return;
-    uploadOrderFile(activeOrder.id, {
-      id: `up-${Date.now()}`,
-      name: file.name,
-      sizeLabel: formatBytes(file.size),
-      uploadedAt: 'Just now',
-      uploadedBy: 'customer',
-      kind: 'input',
-    });
-    e.target.value = '';
+    setUploadingFile(true);
+    try {
+      await uploadOrderFile(
+        activeOrder.id,
+        {
+          id: `up-${Date.now()}`,
+          name: file.name,
+          sizeLabel: formatBytes(file.size),
+          uploadedAt: 'Just now',
+          uploadedBy: 'customer',
+          kind: 'input',
+        },
+        file
+      );
+    } finally {
+      setUploadingFile(false);
+      e.target.value = '';
+    }
   };
 
   if (!activeOrder) {
@@ -212,9 +228,21 @@ export function OrderTrackingPage() {
                         <FileText className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
                         <span className="text-sm text-on-surface truncate">{file.name}</span>
                       </div>
-                      <span className="text-xs text-on-surface-variant tabular-nums shrink-0">
-                        {file.sizeLabel}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs text-on-surface-variant tabular-nums">
+                          {file.sizeLabel}
+                        </span>
+                        {file.storagePath && (
+                          <button
+                            type="button"
+                            onClick={() => void downloadOrderFile(activeOrder.id, file)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                          >
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Save</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -228,11 +256,12 @@ export function OrderTrackingPage() {
               />
               <button
                 type="button"
+                disabled={uploadingFile}
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-surface-container text-on-secondary-container border border-outline-variant text-sm font-semibold hover:bg-secondary-container transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-surface-container text-on-secondary-container border border-outline-variant text-sm font-semibold hover:bg-secondary-container disabled:opacity-55 transition-colors"
               >
                 <Upload className="w-4 h-4" aria-hidden="true" />
-                <span>Upload Additional Document</span>
+                <span>{uploadingFile ? 'Uploading securely...' : 'Upload Additional Document'}</span>
               </button>
             </div>
 
@@ -257,7 +286,7 @@ export function OrderTrackingPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => showToast(`Downloaded ${file.name}.`, 'success')}
+                        onClick={() => void downloadOrderFile(activeOrder.id, file)}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline shrink-0"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />

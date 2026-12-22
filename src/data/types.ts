@@ -10,15 +10,30 @@ export type RouteName =
   | 'messaging'
   | 'admin-dashboard';
 
-export type ServiceCategory =
-  | 'School & Educational'
-  | 'Online Applications'
-  | 'Typing & Documents'
-  | 'Graphics & Design'
-  | 'Web & Technology'
-  | 'Data & Research'
-  | 'Computer Assistance'
-  | 'Other Digital Services';
+export type ServiceCategory = string;
+
+export type ServiceIconKey =
+  | 'how_to_reg'
+  | 'description'
+  | 'code'
+  | 'school'
+  | 'palette'
+  | 'laptop'
+  | 'globe'
+  | 'analytics'
+  | 'mail';
+
+export interface ServiceCategoryItem {
+  id: string;
+  name: string;
+  displayTitle: string;
+  description: string;
+  image: string;
+  imageAlt: string;
+  iconKey: ServiceIconKey;
+  sortOrder?: number;
+  isActive?: boolean;
+}
 
 export type QuoteMode = 'Automatic' | 'Per-Page' | 'Owner Quote';
 
@@ -46,16 +61,8 @@ export interface ServiceItem {
   addons: ServiceAddon[];
   popularity: number;
   featured?: boolean;
-  iconKey:
-    | 'how_to_reg'
-    | 'description'
-    | 'code'
-    | 'school'
-    | 'palette'
-    | 'laptop'
-    | 'globe'
-    | 'analytics'
-    | 'mail';
+  isActive?: boolean;
+  iconKey: ServiceIconKey;
 }
 
 export const ORDER_STAGES = [
@@ -80,6 +87,7 @@ export interface OrderFile {
   uploadedAt: string;
   uploadedBy: 'customer' | 'admin';
   kind: 'input' | 'deliverable';
+  storagePath?: string;
 }
 
 export interface OrderTimelineEvent {
@@ -91,6 +99,7 @@ export interface OrderTimelineEvent {
 
 export interface OrderItem {
   id: string; // e.g. OHIS-2026-0842
+  customerId?: string;
   customerName: string;
   serviceId: string;
   serviceTitle: string;
@@ -167,4 +176,34 @@ export interface EscalationItem {
   status: 'Open' | 'Replied' | 'Resolved';
   threadId?: string;
   createdAt: string;
+}
+
+export type UserRole = 'customer' | 'staff' | 'owner';
+
+export interface UserProfile {
+  clerkUserId: string;
+  email: string;
+  fullName: string;
+  avatarUrl: string | null;
+  role: UserRole;
+}
+
+export interface CustomerSummary {
+  clerkUserId: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  role: string;
+  ordersCount: number;
+  totalSpent: number;
+  joinedAt: string;
+}
+
+export interface TeamMember {
+  clerkUserId: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  isProtectedOwner: boolean;
+  joinedAt: string;
 }
