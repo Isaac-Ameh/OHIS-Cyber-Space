@@ -1,0 +1,334 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administration Dashboard — OHIS Cyber Space</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="025a27a99855606e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-sky': '#38BDF8',
+        'brand-ice': '#E0F2FE',
+        'brand-white': '#FFFFFF',
+        'brand-ink': '#0F172A',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#00668A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#38BDF8',
+        'light-on-primary-container': '#00354A',
+        'light-secondary': '#3B6379',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2FE',
+        'light-on-secondary-container': '#00354A',
+        'light-tertiary': '#0284C7',
+        'light-on-tertiary': '#131313',
+        'light-tertiary-container': '#BAE6FD',
+        'light-on-tertiary-container': '#0C4A6E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFFFFF',
+        'light-on-background': '#0F172A',
+        'light-surface': '#FFFFFF',
+        'light-surface-dim': '#E2E8F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#F0F9FF',
+        'light-surface-container-high': '#E0F2FE',
+        'light-surface-container-highest': '#CBEAFE',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#E2E8F0',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#CBD5E1',
+        'light-inverse-surface': '#0F172A',
+        'light-inverse-on-surface': '#F8FAFC',
+        'light-inverse-primary': '#38BDF8',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Afacad Flux"', 'sans-serif'],
+        'headline': ['"Afacad Flux"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body antialiased min-h-screen flex">
+
+  <!-- Admin Sidebar -->
+  <aside class="hidden lg:flex w-64 shrink-0 min-h-screen bg-light-surface border-r border-light-outline-variant flex-col justify-between p-5">
+    <div class="flex flex-col gap-6">
+      <a href="../homepage/Homepage.html" class="flex items-center gap-2.5 px-2">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-primary text-light-on-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">admin_panel_settings</span>
+        </span>
+        <div class="flex flex-col">
+          <span class="font-headline text-title-md text-light-on-surface leading-none">OHIS Admin</span>
+          <span class="font-body text-label-sm text-light-primary leading-none mt-0.5">Owner Console</span>
+        </div>
+      </a>
+
+      <nav aria-label="Admin Navigation" class="flex flex-col gap-1">
+        <a href="#overview" class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT bg-light-secondary-container text-light-on-secondary-container font-body text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+          <span>Business Overview</span>
+        </a>
+        <a href="#orders-queue" class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">assignment</span>
+            <span>Order Queue</span>
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-body text-label-sm tabular-nums">4</span>
+        </a>
+        <a href="#pricing" class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">sell</span>
+          <span>Services &amp; Pricing</span>
+        </a>
+        <a href="#escalations" class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">support_agent</span>
+            <span>AI Escalations</span>
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm tabular-nums">2</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="flex flex-col gap-2">
+      <div class="p-3 rounded-lg bg-light-surface-container border border-light-outline-variant">
+        <p class="font-body text-label-md text-light-on-surface">Staff Access</p>
+        <p class="font-body text-label-sm text-light-on-surface-variant mt-0.5">Owner Mode · Add staff roles anytime</p>
+      </div>
+      <a href="../homepage/Homepage.html" class="flex items-center gap-2 px-3 py-2 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-body-md">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+        <span>Public Website</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Main Admin Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="bg-light-surface border-b border-light-outline-variant h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <button type="button" aria-label="Open admin menu" class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT border border-light-outline-variant text-light-on-surface shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+        </button>
+        <h1 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface truncate">OHIS Administration Dashboard</h1>
+      </div>
+
+      <div class="flex items-center gap-3 shrink-0">
+        <button type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-md hover:opacity-90">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+          <span>Add Service</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto flex flex-col gap-8">
+      <!-- Business KPIs -->
+      <section id="overview" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-1.5">
+          <span class="font-body text-label-md text-light-on-surface-variant">New Requests Today</span>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">6</p>
+          <span class="font-body text-label-sm text-light-primary">2 awaiting owner quote</span>
+        </article>
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-1.5">
+          <span class="font-body text-label-md text-light-on-surface-variant">Ongoing Orders</span>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">14</p>
+          <span class="font-body text-label-sm text-light-on-surface-variant">4 due today</span>
+        </article>
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-1.5">
+          <span class="font-body text-label-md text-light-on-surface-variant">Revenue (This Month)</span>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">₦284,500</p>
+          <span class="font-body text-label-sm text-success">+18% vs last month</span>
+        </article>
+        <article class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex flex-col gap-1.5">
+          <span class="font-body text-label-md text-light-on-surface-variant">AI Escalations</span>
+          <p class="font-headline text-headline-lg text-light-on-surface tabular-nums">2</p>
+          <span class="font-body text-label-sm text-warning">Needs owner review</span>
+        </article>
+      </section>
+
+      <!-- Incoming Orders & Quotations Queue -->
+      <section id="orders-queue" class="flex flex-col gap-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Incoming Requests &amp; Order Queue</h2>
+          <div class="flex items-center gap-2">
+            <input type="search" placeholder="Filter by Order ID or customer..." class="px-3.5 py-2 rounded-DEFAULT bg-light-surface-container-lowest border border-light-outline-variant font-body text-body-md focus:border-light-primary focus:ring-2 focus:ring-brand-sky/30 focus:outline-none">
+          </div>
+        </div>
+
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th class="px-5 py-3.5 font-body text-label-md text-light-on-surface-variant">Order ID</th>
+                <th class="px-5 py-3.5 font-body text-label-md text-light-on-surface-variant">Customer</th>
+                <th class="px-5 py-3.5 font-body text-label-md text-light-on-surface-variant">Service</th>
+                <th class="px-5 py-3.5 font-body text-label-md text-light-on-surface-variant">Quote</th>
+                <th class="px-5 py-3.5 font-body text-label-md text-light-on-surface-variant">Stage</th>
+                <th class="px-5 py-3.5 font-body text-label-md text-light-on-surface-variant">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-surface-variant">
+              <tr>
+                <td class="px-5 py-4 font-mono text-mono-md">OHIS-2026-0845</td>
+                <td class="px-5 py-4 font-body text-body-md">Tunde Bakare</td>
+                <td class="px-5 py-4 font-body text-body-md">Business Website Landing Page</td>
+                <td class="px-5 py-4 font-body text-body-md tabular-nums">Pending</td>
+                <td class="px-5 py-4"><span class="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-body text-label-sm">Under Review</span></td>
+                <td class="px-5 py-4"><button type="button" class="px-3 py-1.5 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-md hover:opacity-90">Issue Quote</button></td>
+              </tr>
+              <tr>
+                <td class="px-5 py-4 font-mono text-mono-md">OHIS-2026-0842</td>
+                <td class="px-5 py-4 font-body text-body-md">Amina Bello</td>
+                <td class="px-5 py-4 font-body text-body-md">Professional CV &amp; Cover Letter</td>
+                <td class="px-5 py-4 font-body text-body-md tabular-nums">₦7,500</td>
+                <td class="px-5 py-4"><span class="px-2.5 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-sm">Work in Progress</span></td>
+                <td class="px-5 py-4"><button type="button" class="px-3 py-1.5 rounded-DEFAULT bg-light-surface-container text-light-primary border border-light-outline-variant font-body text-label-md hover:bg-light-secondary-container">Upload Deliverable</button></td>
+              </tr>
+              <tr>
+                <td class="px-5 py-4 font-mono text-mono-md">OHIS-2026-0839</td>
+                <td class="px-5 py-4 font-body text-body-md">Amina Bello</td>
+                <td class="px-5 py-4 font-body text-body-md">Python Data Analysis Script</td>
+                <td class="px-5 py-4 font-body text-body-md tabular-nums">₦12,500</td>
+                <td class="px-5 py-4"><span class="px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-body text-label-sm">Awaiting Payment</span></td>
+                <td class="px-5 py-4"><button type="button" class="px-3 py-1.5 rounded-DEFAULT bg-light-surface-container-low text-light-on-surface border border-light-outline-variant font-body text-label-md">Send Reminder</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Bottom Split: Pricing Rules & AI Escalations -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <section id="pricing" class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 flex flex-col gap-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-body text-title-lg text-light-on-surface">Pricing &amp; Quotation Rules</h2>
+            <span class="font-body text-label-sm text-light-primary">Auto-Quote Engine</span>
+          </div>
+          <div class="divide-y divide-light-surface-variant text-body-md">
+            <div class="py-3 flex items-center justify-between">
+              <div>
+                <p class="font-body text-title-md text-light-on-surface">Online Registrations</p>
+                <p class="font-body text-label-sm text-light-on-surface-variant">Automatic quotation · Express +₦1,500</p>
+              </div>
+              <span class="font-body text-title-md text-light-primary tabular-nums">₦3,500</span>
+            </div>
+            <div class="py-3 flex items-center justify-between">
+              <div>
+                <p class="font-body text-title-md text-light-on-surface">Professional CV &amp; Resume</p>
+                <p class="font-body text-label-sm text-light-on-surface-variant">Automatic quotation · Cover letter +₦2,500</p>
+              </div>
+              <span class="font-body text-title-md text-light-primary tabular-nums">₦5,000</span>
+            </div>
+            <div class="py-3 flex items-center justify-between">
+              <div>
+                <p class="font-body text-title-md text-light-on-surface">Python &amp; Data Analysis</p>
+                <p class="font-body text-label-sm text-light-on-surface-variant">Requires owner approval</p>
+              </div>
+              <span class="font-body text-title-md text-light-primary tabular-nums">From ₦10,000</span>
+            </div>
+          </div>
+        </section>
+
+        <section id="escalations" class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 flex flex-col gap-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-body text-title-lg text-light-on-surface">AI Support Escalations</h2>
+            <span class="px-2.5 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-sm">2 Open</span>
+          </div>
+          <div class="flex flex-col gap-3">
+            <div class="p-4 rounded-lg bg-light-surface-container border border-light-outline-variant flex items-start justify-between gap-3">
+              <div>
+                <p class="font-body text-title-md text-light-on-surface">Chinedu Okafor · Custom Web App Quote</p>
+                <p class="font-body text-body-md text-light-on-surface-variant mt-0.5">AI collected 4 requirements; needs owner pricing approval.</p>
+              </div>
+              <a href="../messaging/Messaging.html" class="px-3 py-1.5 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-md shrink-0">Reply</a>
+            </div>
+            <div class="p-4 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-start justify-between gap-3">
+              <div>
+                <p class="font-body text-title-md text-light-on-surface">Folake Adeyemi · Bulk Document Scanning</p>
+                <p class="font-body text-body-md text-light-on-surface-variant mt-0.5">Requested instalment arrangement for 45-page compilation.</p>
+              </div>
+              <a href="../messaging/Messaging.html" class="px-3 py-1.5 rounded-DEFAULT bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-label-md shrink-0">Reply</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+
+
+</body></html>

@@ -1,0 +1,297 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Order Tracking — OHIS Cyber Space</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="025a27a99855606e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-sky': '#38BDF8',
+        'brand-ice': '#E0F2FE',
+        'brand-white': '#FFFFFF',
+        'brand-ink': '#0F172A',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#00668A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#38BDF8',
+        'light-on-primary-container': '#00354A',
+        'light-secondary': '#3B6379',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2FE',
+        'light-on-secondary-container': '#00354A',
+        'light-tertiary': '#0284C7',
+        'light-on-tertiary': '#131313',
+        'light-tertiary-container': '#BAE6FD',
+        'light-on-tertiary-container': '#0C4A6E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFFFFF',
+        'light-on-background': '#0F172A',
+        'light-surface': '#FFFFFF',
+        'light-surface-dim': '#E2E8F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#F0F9FF',
+        'light-surface-container-high': '#E0F2FE',
+        'light-surface-container-highest': '#CBEAFE',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#E2E8F0',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#CBD5E1',
+        'light-inverse-surface': '#0F172A',
+        'light-inverse-on-surface': '#F8FAFC',
+        'light-inverse-primary': '#38BDF8',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Afacad Flux"', 'sans-serif'],
+        'headline': ['"Afacad Flux"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body antialiased min-h-screen flex">
+
+  <!-- Shared Customer Portal Sidebar -->
+  <aside class="hidden lg:flex w-64 shrink-0 min-h-screen bg-light-surface border-r border-light-outline-variant flex-col justify-between p-5">
+    <div class="flex flex-col gap-6">
+      <a href="../homepage/Homepage.html" class="flex items-center gap-2.5 px-2">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-primary text-light-on-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">wifi</span>
+        </span>
+        <div class="flex flex-col">
+          <span class="font-headline text-title-md text-light-on-surface leading-none">OHIS Cyber Space</span>
+          <span class="font-body text-label-sm text-light-primary leading-none mt-0.5">Customer Portal</span>
+        </div>
+      </a>
+
+      <nav aria-label="Portal Navigation" class="flex flex-col gap-1">
+        <a href="../customer-dashboard/CustomerDashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+          <span>Overview</span>
+        </a>
+        <a href="../order-tracking/OrderTracking.html" class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT bg-light-secondary-container text-light-on-secondary-container font-body text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">local_shipping</span>
+          <span>Order Tracking</span>
+        </a>
+        <a href="../quotations/Quotations.html" class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+            <span>Quotations</span>
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-body text-label-sm tabular-nums">1</span>
+        </a>
+        <a href="../payments/Payments.html" class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">credit_card</span>
+          <span>Payments</span>
+        </a>
+        <a href="../messaging/Messaging.html" class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-label-lg">
+          <span class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chat</span>
+            <span>Messages</span>
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm tabular-nums">2</span>
+        </a>
+      </nav>
+    </div>
+
+    <div class="flex flex-col gap-3">
+      <a href="../request-submission/RequestSubmission.html" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+        <span>New Request</span>
+      </a>
+      <a href="../homepage/Homepage.html" class="flex items-center gap-2 px-3 py-2 rounded-DEFAULT text-light-on-surface-variant hover:bg-light-surface-container font-body text-body-md">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+        <span>Back to Website</span>
+      </a>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="bg-light-surface border-b border-light-outline-variant h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button type="button" aria-label="Open navigation menu" class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT border border-light-outline-variant text-light-on-surface">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+        </button>
+        <h1 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Order Tracking</h1>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <a href="../messaging/Messaging.html" aria-label="Unread messages" class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications</span>
+        </a>
+        <div class="flex items-center gap-2.5 pl-2 border-l border-light-outline-variant">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrAifjTo_y-YDuDjfzzKqYW61-qyWXOG8TvE9sTtZhs47QUuD_acAVsyQvFvv_32CmfCYufCB29Nb-4yzh-jANMAgPqwg1ot7w6b9X6W8Yy95BOumt9AXtOOKYRRjB0FLFW5AVxaFpRRiCphlXbiARoqIn7wsoGfnJSL7dRBeftnobyOOZ4jsB04r0md-gN-0M7SHOgDrwLm8vKCqlb4VzVu3hb7Qd9_raoped_h0PLEMIR1PSGfj4wg" alt="Amina Bello" class="w-8 h-8 rounded-full object-cover" data-stitch-original-src="56687634ec3357f6===../../images/avatar_customer.jpg">
+          <div class="hidden sm:flex flex-col">
+            <span class="font-body text-label-md text-light-on-surface leading-none">Amina Bello</span>
+            <span class="font-body text-label-sm text-light-on-surface-variant leading-none mt-0.5">Customer</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">
+      <!-- Order Header -->
+      <section class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="font-mono text-mono-md px-2.5 py-1 rounded-sm bg-light-surface-container text-light-primary">OHIS-2026-0842</span>
+            <span class="px-2.5 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-sm">Stage 6 of 10 · Work in Progress</span>
+          </div>
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface mt-1">Professional CV &amp; Cover Letter</h2>
+          <p class="font-body text-body-md text-light-on-surface-variant">Expected delivery: Today, 6:00 PM · Paid ₦7,500 via Paystack</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <a href="../messaging/Messaging.html" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-DEFAULT bg-light-secondary-container text-light-on-secondary-container border border-light-outline-variant font-body text-label-lg hover:bg-light-surface-container-highest">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">chat</span>
+            <span>Message Team</span>
+          </a>
+        </div>
+      </section>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- 10-Stage Progress Timeline -->
+        <section class="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 flex flex-col gap-5">
+          <h3 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Order Progress</h3>
+          <ol class="flex flex-col gap-4">
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-success text-on-success shrink-0 mt-0.5"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">check</span></span>
+              <div><p class="font-body text-title-md text-light-on-surface">Request Received</p><p class="font-body text-body-md text-light-on-surface-variant">Yesterday, 8:14 PM</p></div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-success text-on-success shrink-0 mt-0.5"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">check</span></span>
+              <div><p class="font-body text-title-md text-light-on-surface">Under Review</p><p class="font-body text-body-md text-light-on-surface-variant">Yesterday, 8:20 PM</p></div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-success text-on-success shrink-0 mt-0.5"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">check</span></span>
+              <div><p class="font-body text-title-md text-light-on-surface">Quotation Issued &amp; Approved</p><p class="font-body text-body-md text-light-on-surface-variant">₦7,500 automatic quotation</p></div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-success text-on-success shrink-0 mt-0.5"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">check</span></span>
+              <div><p class="font-body text-title-md text-light-on-surface">Payment Confirmed</p><p class="font-body text-body-md text-light-on-surface-variant">Paystack Ref: PSK-994821</p></div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-light-primary text-light-on-primary shrink-0 mt-0.5"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">autorenew</span></span>
+              <div>
+                <p class="font-body text-title-md text-light-primary">Work in Progress (Current Stage)</p>
+                <p class="font-body text-body-md text-light-on-surface-variant">Formatting ATS layout and drafting tailored cover letter.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full border border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant shrink-0 mt-0.5 font-body text-label-sm">7</span>
+              <div><p class="font-body text-title-md text-light-on-surface-variant">Awaiting Customer Review</p><p class="font-body text-body-md text-light-on-surface-variant">You can inspect drafts or request revisions here.</p></div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-6 h-6 rounded-full border border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant shrink-0 mt-0.5 font-body text-label-sm">8</span>
+              <div><p class="font-body text-title-md text-light-on-surface-variant">Ready for Delivery &amp; Completed</p><p class="font-body text-body-md text-light-on-surface-variant">Final PDF &amp; DOCX files unlocked in My Files.</p></div>
+            </li>
+          </ol>
+        </section>
+
+        <!-- Files & Deliverables -->
+        <aside class="lg:col-span-5 flex flex-col gap-6">
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 flex flex-col gap-4">
+            <h3 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Submitted Files</h3>
+            <div class="flex items-center justify-between p-3 rounded-DEFAULT bg-light-surface-container-low border border-light-outline-variant">
+              <div class="flex items-center gap-2.5">
+                <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">description</span>
+                <span class="font-body text-body-md text-light-on-surface">Amina_Bello_Draft_CV.docx</span>
+              </div>
+              <span class="font-body text-label-sm text-light-on-surface-variant">420 KB</span>
+            </div>
+            <button type="button" class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-DEFAULT bg-light-surface-container text-light-on-secondary-container border border-light-outline-variant font-body text-label-lg hover:bg-light-secondary-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span>
+              <span>Upload Additional Document</span>
+            </button>
+          </div>
+
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 flex flex-col gap-3">
+            <h3 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Deliverables</h3>
+            <p class="font-body text-body-md text-light-on-surface-variant">Your completed CV &amp; cover letter will appear here for review as soon as our specialist uploads them.</p>
+            <div class="flex items-center gap-3 pt-2">
+              <button type="button" disabled class="flex-1 px-4 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg opacity-50 cursor-not-allowed">Confirm Delivery</button>
+              <button type="button" disabled class="flex-1 px-4 py-2 rounded-DEFAULT bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-body text-label-lg opacity-50 cursor-not-allowed">Request Revision</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+
+
+</body></html>

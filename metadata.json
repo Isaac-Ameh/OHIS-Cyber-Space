@@ -1,0 +1,6 @@
+{
+  "name": "OHIS Cyber Space",
+  "description": "Your online cyber café for school registrations, professional CVs, document typing, graphic design, data analysis, and remote tech support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

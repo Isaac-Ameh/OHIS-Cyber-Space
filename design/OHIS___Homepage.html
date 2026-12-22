@@ -1,0 +1,678 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OHIS Cyber Space — Your Online Cyber Café</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="025a27a99855606e===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-sky': '#38BDF8',
+        'brand-ice': '#E0F2FE',
+        'brand-white': '#FFFFFF',
+        'brand-ink': '#0F172A',
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#00668A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#38BDF8',
+        'light-on-primary-container': '#00354A',
+        'light-secondary': '#3B6379',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E0F2FE',
+        'light-on-secondary-container': '#00354A',
+        'light-tertiary': '#0284C7',
+        'light-on-tertiary': '#131313',
+        'light-tertiary-container': '#BAE6FD',
+        'light-on-tertiary-container': '#0C4A6E',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFFFFF',
+        'light-on-background': '#0F172A',
+        'light-surface': '#FFFFFF',
+        'light-surface-dim': '#E2E8F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#F0F9FF',
+        'light-surface-container-high': '#E0F2FE',
+        'light-surface-container-highest': '#CBEAFE',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#E2E8F0',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#CBD5E1',
+        'light-inverse-surface': '#0F172A',
+        'light-inverse-on-surface': '#F8FAFC',
+        'light-inverse-primary': '#38BDF8',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '64px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Afacad Flux"', 'sans-serif'],
+        'headline': ['"Afacad Flux"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '62px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased min-h-screen flex flex-col">
+
+  <!-- Shared Public Navigation -->
+  <header class="sticky top-0 z-30 bg-light-surface/95 border-b border-light-outline-variant">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <a href="../homepage/Homepage.html" class="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-sky rounded-sm">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-md bg-light-primary text-light-on-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">wifi</span>
+        </span>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface leading-none">OHIS Cyber Space</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-light-primary leading-none mt-0.5">Study. Work. Achieve.</span>
+        </div>
+      </a>
+
+      <nav aria-label="Primary" class="hidden md:flex items-center gap-7">
+        <a href="../service-catalogue/ServiceCatalogue.html" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Services</a>
+        <a href="#how-it-works" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">How It Works</a>
+        <a href="#about-ohis" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">About</a>
+        <a href="#faq" data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface-variant hover:text-light-primary transition-colors duration-state-change">Support</a>
+      </nav>
+
+      <div class="flex items-center gap-3">
+        <a href="../customer-dashboard/CustomerDashboard.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center px-4 py-2 rounded-DEFAULT bg-light-secondary-container text-light-on-secondary-container border border-light-outline-variant font-body text-label-lg hover:bg-light-surface-container-highest transition-colors duration-state-change">
+          <span data-design-text-token="label-lg">Login</span>
+        </a>
+        <a href="../request-submission/RequestSubmission.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="hidden sm:inline-flex items-center justify-center px-4 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+          <span data-design-text-token="label-lg">Start Request</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1">
+    <!-- 1. Hero Section with Ambient Video-Background Layer -->
+    <section class="relative overflow-hidden border-b border-light-outline-variant bg-light-surface-container">
+      <!-- Video-ready background layer (poster image + subtle gradient scrim for crisp contrast) -->
+      <div class="absolute inset-0 z-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrCGh47oAceUs2vQ-AYL3jpxmb1Bm7jJb4D3-5YP72UuxNt6f0iyh5hHMPfUE1HKm7x019hN5P7qJAIouCpCE-IrZa0YJrdD3GuaneoTxFff5GP5-JOiDe33pNB8MTQ5d9VVxQB-c6ZXpUqoYoSjpHoxKqiab9Y_pBWJPDEEF_Q3fouZ0xS15SRg36NguzvBPX-ZESQMs8dLECMPRZMp0px3qpCRIQACIbATg1rO-niJ3QL_ZdT-eoE" alt="Modern digital workspace with laptop and study materials" class="w-full h-full object-cover object-right opacity-90" data-stitch-original-src="115d7b78443245ae===../../images/hero_workspace.jpg">
+        <div class="absolute inset-0 bg-gradient-to-r from-light-surface via-light-surface/95 to-light-surface/45"></div>
+      </div>
+
+      <div class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-7 flex flex-col gap-6">
+          <div class="inline-flex items-center gap-2 self-start px-3 py-1.5 rounded-full bg-light-secondary-container border border-light-outline-variant text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">play_circle</span>
+            <span data-design-text-token="label-md" class="font-body text-label-md">100% Online Digital Hub · Study. Work. Achieve.</span>
+          </div>
+
+          <h1 data-design-text-token="display-lg" class="font-headline text-display-lg-mobile md:text-display-lg text-light-on-surface text-balance">
+            Your Online Cyber Café.
+          </h1>
+
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant max-w-prose text-pretty">
+            Get your school registrations, professional CVs, document typing, graphic design, and tech support handled professionally—without stepping into a physical café.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+              <span data-design-text-token="label-lg">Explore Services</span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+            </a>
+            <a href="../request-submission/RequestSubmission.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-DEFAULT bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-body text-label-lg hover:bg-light-surface-container transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">support_agent</span>
+              <span data-design-text-token="label-lg">Request Assistance</span>
+            </a>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-6 pt-2 text-light-on-surface-variant">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">verified</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md tabular-nums">80+ Clients Served</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">lock</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md">Paystack Secured</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">schedule</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md">Real-Time Order Tracking</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Service Search & AI-Powered Service Finder -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-8 relative z-20">
+      <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-6 md:p-8 shadow-sm flex flex-col gap-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div>
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">Find a Service or Describe What You Need</h2>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Search our catalogue directly or tell our AI assistant what you want to accomplish.</p>
+          </div>
+          <span data-component-id="badge-status" data-component-type="badge" data-component-variant="status" class="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">auto_awesome</span>
+            <span data-design-text-token="label-md">AI Service Finder</span>
+          </span>
+        </div>
+
+        <form action="../service-catalogue/ServiceCatalogue.html" class="flex flex-col sm:flex-row gap-3">
+          <label class="flex-1 relative flex items-center">
+            <span class="sr-only">Describe what you need or search services</span>
+            <span class="material-symbols-outlined text-[20px] text-light-outline absolute left-4 pointer-events-none" aria-hidden="true">search</span>
+            <input type="search" placeholder="Try &#34;I need help registering for an examination&#34; or &#34;ATS CV&#34;" class="w-full pl-11 pr-4 py-3 rounded-DEFAULT bg-light-surface-container-low border border-light-outline-variant text-light-on-surface placeholder:text-light-outline font-body text-body-lg focus:border-light-primary focus:ring-2 focus:ring-brand-sky/30 focus:outline-none">
+          </label>
+          <button type="submit" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change shrink-0">
+            <span data-design-text-token="label-lg">Find Service</span>
+          </button>
+        </form>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Popular searches:</span>
+          <a href="../service-details/ServiceDetails.html" class="px-3 py-1 rounded-full bg-light-surface-container hover:bg-light-secondary-container text-light-on-secondary-container font-body text-label-md transition-colors duration-state-change">JAMB / WAEC Registration</a>
+          <a href="../service-details/ServiceDetails.html" class="px-3 py-1 rounded-full bg-light-surface-container hover:bg-light-secondary-container text-light-on-secondary-container font-body text-label-md transition-colors duration-state-change">Professional CV &amp; Resume</a>
+          <a href="../service-details/ServiceDetails.html" class="px-3 py-1 rounded-full bg-light-surface-container hover:bg-light-secondary-container text-light-on-secondary-container font-body text-label-md transition-colors duration-state-change">Project Compilation</a>
+          <a href="../service-details/ServiceDetails.html" class="px-3 py-1 rounded-full bg-light-surface-container hover:bg-light-secondary-container text-light-on-secondary-container font-body text-label-md transition-colors duration-state-change">Python &amp; Data Analysis</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Featured Services -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+        <div>
+          <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">Featured Services</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant mt-1">Fast, professionally handled digital services with transparent pricing.</p>
+        </div>
+        <a href="../service-catalogue/ServiceCatalogue.html" class="inline-flex items-center gap-1.5 font-body text-label-lg text-light-primary hover:underline">
+          <span data-design-text-token="label-lg">View All Services</span>
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
+        </a>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 shadow-sm flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-3">
+            <header class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-md bg-light-secondary-container text-light-on-secondary-container shrink-0">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">how_to_reg</span>
+              </span>
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Online Registrations</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">School, job, military &amp; portal forms</p>
+              </div>
+            </header>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Accurate form completion, document scanning, and confirmation slip delivery within hours.</p>
+          </div>
+          <footer class="pt-3 border-t border-light-surface-variant flex items-center justify-between gap-3">
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-primary tabular-nums">From ₦3,500</span>
+            <a href="../service-details/ServiceDetails.html" class="inline-flex items-center justify-center px-4 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">Request Service</a>
+          </footer>
+        </article>
+
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 shadow-sm flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-3">
+            <header class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-md bg-light-secondary-container text-light-on-secondary-container shrink-0">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">description</span>
+              </span>
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Professional CV &amp; Resume</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">ATS-ready formatting &amp; cover letter</p>
+              </div>
+            </header>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Stand out to recruiters with clean, tailored CV writing and editable Word/PDF deliverables.</p>
+          </div>
+          <footer class="pt-3 border-t border-light-surface-variant flex items-center justify-between gap-3">
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-primary tabular-nums">From ₦5,000</span>
+            <a href="../service-details/ServiceDetails.html" class="inline-flex items-center justify-center px-4 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">Request Service</a>
+          </footer>
+        </article>
+
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 shadow-sm flex flex-col justify-between gap-4">
+          <div class="flex flex-col gap-3">
+            <header class="flex items-start gap-3">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-md bg-light-secondary-container text-light-on-secondary-container shrink-0">
+                <span class="material-symbols-outlined text-[22px]" aria-hidden="true">code</span>
+              </span>
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-body text-title-lg text-light-on-surface">Python &amp; Data Analysis</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Beginner-friendly &amp; academic support</p>
+              </div>
+            </header>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Clean scripts, spreadsheet analysis, charts, and guided walkthroughs for school or business projects.</p>
+          </div>
+          <footer class="pt-3 border-t border-light-surface-variant flex items-center justify-between gap-3">
+            <span data-design-text-token="label-md" class="font-body text-label-md text-light-primary tabular-nums">From ₦10,000</span>
+            <a href="../service-details/ServiceDetails.html" class="inline-flex items-center justify-center px-4 py-2 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">Request Service</a>
+          </footer>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. Service Categories -->
+    <section class="bg-light-surface-container-low border-y border-light-outline-variant py-16">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="max-w-2xl mb-10">
+          <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">Service Categories</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant mt-1">Eight specialised hubs covering your academic, career, and digital technology needs.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">school</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">School &amp; Educational</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Assignments, project compilation, and online course support.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">app_registration</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Online Applications</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Exam portals, job applications, and government registrations.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">edit_document</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Typing &amp; Documents</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Essays, reports, CVs, formatting, and print preparation.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">palette</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Graphics &amp; Design</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Flyers, brand kits, presentation slides, and social visuals.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">language</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Web &amp; Technology</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Personal, school, and business websites plus coding help.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Data &amp; Research</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Data entry, Excel/Python analysis, and literature research.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">laptop_mac</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Computer Assistance</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Laptop software setup, updates, and remote troubleshooting.</p>
+          </a>
+
+          <a href="../service-catalogue/ServiceCatalogue.html" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 hover:border-brand-sky hover:bg-light-surface-container transition-colors duration-state-change flex flex-col gap-2">
+            <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">devices</span>
+            </span>
+            <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Other Digital Services</h3>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Email setup, account recovery, and custom digital tasks.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. How It Works -->
+    <section id="how-it-works" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div class="max-w-2xl mb-10">
+        <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">How OHIS Works</h2>
+        <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant mt-1">Six clear steps from request to completed delivery—all tracked in one place.</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">explore</span>
+          </span>
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">1. Explore Available Services</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Browse our organised catalogue or describe your task to the AI service finder.</p>
+        </div>
+
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">checklist</span>
+          </span>
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">2. Select or Describe Your Need</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Pick a standard package or answer a few guided questions for custom requests.</p>
+        </div>
+
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span>
+          </span>
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">3. Upload Documents</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Securely attach your credentials, drafts, or reference files right inside your request.</p>
+        </div>
+
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">receipt_long</span>
+          </span>
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">4. Receive &amp; Approve Quotation</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Get an instant automatic quote or a tailored owner-reviewed estimate.</p>
+        </div>
+
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">credit_card</span>
+          </span>
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">5. Make Secure Payment</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Pay online via Paystack with card, bank transfer, or USSD and receive an instant receipt.</p>
+        </div>
+
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col gap-3">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">task_alt</span>
+          </span>
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">6. Track &amp; Receive Delivery</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Monitor every stage live, request revisions if needed, and download your completed work.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Why Choose OHIS & About -->
+    <section id="about-ohis" class="bg-light-surface-container border-y border-light-outline-variant py-16">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-5 flex flex-col gap-4">
+          <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">Why Choose OHIS Cyber Space?</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty">
+            Built for students, job seekers, and busy professionals across Nigeria, OHIS replaces long cyber café queues and scattered WhatsApp chats with one organised digital hub.
+          </p>
+        </div>
+        <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex items-start gap-3">
+            <span class="material-symbols-outlined text-light-primary text-[22px] shrink-0" aria-hidden="true">home_work</span>
+            <div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">No Physical Visit Needed</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Submit documents and track progress from your phone or laptop anywhere.</p>
+            </div>
+          </div>
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex items-start gap-3">
+            <span class="material-symbols-outlined text-light-primary text-[22px] shrink-0" aria-hidden="true">shield</span>
+            <div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Safe &amp; Confidential</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Your academic records, IDs, and personal files are handled with strict privacy.</p>
+            </div>
+          </div>
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex items-start gap-3">
+            <span class="material-symbols-outlined text-light-primary text-[22px] shrink-0" aria-hidden="true">bolt</span>
+            <div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Fast, Reliable Delivery</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Clear turnaround times with express options for urgent deadlines.</p>
+            </div>
+          </div>
+          <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 flex items-start gap-3">
+            <span class="material-symbols-outlined text-light-primary text-[22px] shrink-0" aria-hidden="true">support_agent</span>
+            <div>
+              <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">AI + Human Support</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Instant AI guidance with seamless handoff to our team whenever needed.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. Customer Portal Introduction -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-6">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDH569gBP0r52hfWCe0F4XvTcr6NEXgHo2ELcDzx8fxZVV0rmuJYDUIE9RyB-VZfnQe3rFARylazudKQqSf53oCW4BvbXJwsQuGIZ-bZpTkEp0CtJhI9tNOsf_IAHP1Y0gbsYwcXLLJ22vNyW8IJuVTEEFhKeja4IQhFC3KFFzKxsOyCKVcYhmQbpKQmWhMjg1BwhwUnRTcfkIYNqQZ4Jq_4AFh49uwAi3KpPeTRWpeoXTAVHwzwhoL" alt="Student using the OHIS Cyber Space customer portal on a laptop" class="w-full h-80 object-cover rounded-xl border border-light-outline-variant shadow-sm" data-stitch-original-src="2e0bf5b6765c9ccf===../../images/portal_preview.jpg">
+        </div>
+        <div class="lg:col-span-6 flex flex-col gap-5">
+          <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">Your Personal Digital Workspace</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty">
+            Every registered customer gets a dedicated portal to manage orders, review quotations, download completed files, and message our team—no more repeating yourself on phone calls.
+          </p>
+          <ul class="flex flex-col gap-3">
+            <li class="flex items-center gap-3">
+              <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">10-stage live order tracking with clear action prompts</span>
+            </li>
+            <li class="flex items-center gap-3">
+              <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Centralised file vault for uploaded documents and completed deliverables</span>
+            </li>
+            <li class="flex items-center gap-3">
+              <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">check_circle</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Order-linked messaging threads and Paystack digital receipts</span>
+            </li>
+          </ul>
+          <div class="pt-2">
+            <a href="../customer-dashboard/CustomerDashboard.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+              <span data-design-text-token="label-lg">Open Customer Portal</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Testimonials -->
+    <section class="bg-light-surface-container-low border-y border-light-outline-variant py-16">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="max-w-2xl mb-10">
+          <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">Trusted by Students &amp; Professionals</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant mt-1">Real experiences from customers who get their digital tasks done online.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+          <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col justify-between gap-4">
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">“I needed my final-year project compiled and formatted on a tight deadline. I uploaded my chapters at night and had the clean PDF ready by morning.”</p>
+            <div class="flex items-center gap-3 pt-2 border-t border-light-surface-variant">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAifjTo_y-YDuDjfzzKqYW61-qyWXOG8TvE9sTtZhs47QUuD_acAVsyQvFvv_32CmfCYufCB29Nb-4yzh-jANMAgPqwg1ot7w6b9X6W8Yy95BOumt9AXtOOKYRRjB0FLFW5AVxaFpRRiCphlXbiARoqIn7wsoGfnJSL7dRBeftnobyOOZ4jsB04r0md-gN-0M7SHOgDrwLm8vKCqlb4VzVu3hb7Qd9_raoped_h0PLEMIR1PSGfj4wg" alt="Amina Bello" class="w-10 h-10 rounded-full object-cover" data-stitch-original-src="56687634ec3357f6===../../images/avatar_customer.jpg">
+              <div>
+                <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Amina Bello</p>
+                <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">Final Year Student, UNILAG</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col justify-between gap-4">
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">“Their AI finder helped me pick the exact CV &amp; cover letter package. Paying via Paystack and tracking every stage was effortless.”</p>
+            <div class="flex items-center gap-3 pt-2 border-t border-light-surface-variant">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-lg">CO</span>
+              <div>
+                <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Chinedu Okafor</p>
+                <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">Graduate Trainee, Abuja</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-6 flex flex-col justify-between gap-4">
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface text-pretty">“My sister’s exam registration went smoothly without leaving home. Whenever we had a question, support replied right inside the order thread.”</p>
+            <div class="flex items-center gap-3 pt-2 border-t border-light-surface-variant">
+              <span class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-secondary-container text-light-on-secondary-container font-body text-label-lg">FA</span>
+              <div>
+                <p data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">Folake Adeyemi</p>
+                <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-on-surface-variant">Small Business Owner, Ibadan</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. Frequently Asked Questions -->
+    <section id="faq" class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+      <div class="text-center mb-10">
+        <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg-mobile md:text-headline-lg text-light-on-surface">Frequently Asked Questions</h2>
+        <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant mt-1">Clear answers on requests, quotations, Paystack payments, and delivery.</p>
+      </div>
+
+      <div class="flex flex-col gap-3">
+        <details class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5 group" open>
+          <summary class="flex items-center justify-between gap-4 cursor-pointer list-none font-body text-title-md text-light-on-surface">
+            <span>Do I need an account before browsing or asking questions?</span>
+            <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">expand_more</span>
+          </summary>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant mt-3">
+            No. You can explore services, use the AI service finder, and make initial enquiries right away. Creating an account is only required when you submit a managed order so you can track progress and download files securely.
+          </p>
+        </details>
+
+        <details class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5">
+          <summary class="flex items-center justify-between gap-4 cursor-pointer list-none font-body text-title-md text-light-on-surface">
+            <span>How are service quotations calculated?</span>
+            <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">expand_more</span>
+          </summary>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant mt-3">
+            Standard services receive an automatic quotation immediately. Complex or multi-page requests are reviewed against OHIS pricing rules and approved by the owner before payment is requested.
+          </p>
+        </details>
+
+        <details class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5">
+          <summary class="flex items-center justify-between gap-4 cursor-pointer list-none font-body text-title-md text-light-on-surface">
+            <span>What payment methods are accepted?</span>
+            <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">expand_more</span>
+          </summary>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant mt-3">
+            All online payments are processed securely through Paystack using debit cards, bank transfers, or USSD. Digital receipts are saved automatically in your customer portal.
+          </p>
+        </details>
+
+        <details class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-5">
+          <summary class="flex items-center justify-between gap-4 cursor-pointer list-none font-body text-title-md text-light-on-surface">
+            <span>Can I request revisions after my work is delivered?</span>
+            <span class="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">expand_more</span>
+          </summary>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant mt-3">
+            Yes. When an order reaches &#34;Awaiting Customer Review&#34;, you can inspect the deliverable and either confirm completion or request a revision directly inside the order page.
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <!-- 10. Final CTA -->
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+      <div class="bg-light-surface-container border border-light-outline-variant rounded-xl p-8 md:p-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div class="max-w-xl flex flex-col gap-2">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Ready to get your digital task done?</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant">Start a service request in minutes or chat with our AI assistant for a quick recommendation.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <a href="../request-submission/RequestSubmission.html" class="inline-flex items-center justify-center px-6 py-3 rounded-DEFAULT bg-light-primary text-light-on-primary font-body text-label-lg hover:opacity-90 transition-opacity duration-state-change">Submit a Request</a>
+          <a href="../service-catalogue/ServiceCatalogue.html" class="inline-flex items-center justify-center px-6 py-3 rounded-DEFAULT bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-body text-label-lg hover:bg-light-surface-container-high transition-colors duration-state-change">Browse Catalogue</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Shared Public Footer -->
+  <footer class="bg-light-inverse-surface text-light-inverse-on-surface border-t border-light-outline-variant">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-4 gap-8">
+      <div class="md:col-span-2 flex flex-col gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-md bg-brand-sky text-brand-ink">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">wifi</span>
+          </span>
+          <span data-design-text-token="title-lg" class="font-headline text-title-lg">OHIS Cyber Space</span>
+        </div>
+        <p data-design-text-token="body-md" class="font-body text-body-md opacity-85 max-w-md">
+          Your Online Cyber Café — Study. Work. Achieve. Providing reliable online registrations, academic support, document services, and tech assistance nationwide.
+        </p>
+      </div>
+
+      <div class="flex flex-col gap-2.5">
+        <h3 data-design-text-token="label-lg" class="font-body text-label-lg">Platform</h3>
+        <a href="../service-catalogue/ServiceCatalogue.html" class="font-body text-body-md opacity-80 hover:opacity-100">Service Catalogue</a>
+        <a href="../customer-dashboard/CustomerDashboard.html" class="font-body text-body-md opacity-80 hover:opacity-100">Customer Portal</a>
+        <a href="../order-tracking/OrderTracking.html" class="font-body text-body-md opacity-80 hover:opacity-100">Track an Order</a>
+        <a href="../admin-dashboard/AdministrationDashboard.html" class="font-body text-body-md opacity-80 hover:opacity-100">Admin Portal</a>
+      </div>
+
+      <div class="flex flex-col gap-2.5">
+        <h3 data-design-text-token="label-lg" class="font-body text-label-lg">WhatsApp &amp; Support</h3>
+        <p data-design-text-token="mono-md" class="font-mono text-mono-md opacity-85">0911 338 0413</p>
+        <p data-design-text-token="mono-md" class="font-mono text-mono-md opacity-85">0903 979 9238</p>
+        <p data-design-text-token="body-md" class="font-body text-body-md opacity-80">support@ohiscyberspace.com</p>
+      </div>
+    </div>
+    <div class="border-t border-light-outline/30 py-4 text-center">
+      <p data-design-text-token="label-sm" class="font-body text-label-sm opacity-75">© 2026 OHIS Cyber Space — Your Digital Solution Partner.</p>
+    </div>
+  </footer>
+
+
+
+</body></html>

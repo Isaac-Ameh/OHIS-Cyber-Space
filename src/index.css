@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-sky: #38BDF8;
+  --color-brand-ice: #E0F2FE;
+  --color-brand-white: #FFFFFF;
+  --color-brand-ink: #0F172A;
+  --color-brand-navy: #0B192C;
+
+  --color-success: #15803D;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #DCFCE7;
+  --color-on-success-container: #14532D;
+
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #78350F;
+
+  --color-primary: #00668A;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #38BDF8;
+  --color-on-primary-container: #00354A;
+
+  --color-secondary: #3B6379;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #E0F2FE;
+  --color-on-secondary-container: #00354A;
+
+  --color-tertiary: #0284C7;
+  --color-tertiary-container: #BAE6FD;
+  --color-on-tertiary-container: #0C4A6E;
+
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFDAD6;
+  --color-on-error-container: #93000A;
+
+  --color-surface: #FFFFFF;
+  --color-surface-dim: #E2E8F0;
+  --color-surface-bright: #FFFFFF;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #F8FAFC;
+  --color-surface-container: #F0F9FF;
+  --color-surface-container-high: #E0F2FE;
+  --color-surface-container-highest: #CBEAFE;
+  --color-surface-variant: #E2E8F0;
+
+  --color-on-surface: #0F172A;
+  --color-on-surface-variant: #475569;
+
+  --color-outline: #64748B;
+  --color-outline-variant: #CBD5E1;
+
+  --color-inverse-surface: #0B192C;
+  --color-inverse-on-surface: #F8FAFC;
+  --color-inverse-primary: #38BDF8;
+
+  --font-display: "Afacad Flux", sans-serif;
+  --font-headline: "Afacad Flux", sans-serif;
+  --font-body: "Instrument Sans", sans-serif;
+  --font-mono: "Source Code Pro", monospace;
+
+  --radius-control: 10px;
+}
+
+@keyframes ohis-page-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ohis-page-enter {
+  animation: ohis-page-fade 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes ohis-ambient-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -12px, 0) scale(1.04);
+  }
+}
+
+@keyframes ohis-gentle-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+.ohis-ambient-drift {
+  animation: ohis-ambient-drift 18s ease-in-out infinite;
+}
+
+.ohis-ambient-drift-reverse {
+  animation: ohis-ambient-drift 22s ease-in-out infinite reverse;
+}
+
+@media (min-width: 1024px) {
+  .ohis-gentle-float {
+    animation: ohis-gentle-float 6.5s ease-in-out infinite;
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-body);
+    color: var(--color-on-surface);
+    background-color: var(--color-surface);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  a {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-sky);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    .ohis-page-enter,
+    .ohis-ambient-drift,
+    .ohis-ambient-drift-reverse,
+    .ohis-gentle-float {
+      animation: none !important;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
