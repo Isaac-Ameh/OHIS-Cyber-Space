@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && npm run build:api",
-    "build:api": "esbuild server/vercelEntry.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=api/index.js",
+    "build:api": "esbuild server/vercelEntry.ts --bundle --platform=node --format=esm --target=node20 --packages=external --outfile=\"api/[...path].js\"",
     "start": "node server.ts",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js api/index.js",
+    "clean": "rm -rf dist server.js \"api/[...path].js\"",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
