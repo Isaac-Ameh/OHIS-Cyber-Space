@@ -1,22 +1,28 @@
 import React, { useState } from 'react';
-import { UserButton } from '@clerk/clerk-react';
+import { UserButton } from '@clerk/react';
 import {
   ArrowLeft,
   Bell,
   CreditCard,
+  FolderOpen,
+  Headset,
   LayoutDashboard,
   Menu,
   MessageSquare,
+  Phone,
   Plus,
   Receipt,
+  ShieldCheck,
   Truck,
   Wifi,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
+import { buildWhatsAppSupportUrl } from '../data/pricing';
 import { ASSETS } from '../data/seed';
 import type { RouteName } from '../data/types';
+import { BrandLogo } from './BrandLogo';
 import { SafeImage } from './SafeImage';
 
 interface PortalLayoutProps {
@@ -28,20 +34,26 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
   const {
     route,
     navigate,
+    openContactSupport,
+    exitOwnerCustomerView,
     pendingQuotesCount,
     unreadMessagesCount,
     currentUserProfile,
     isAdminUser,
+    isLiveBackend,
   } = useApp();
   const { clerkConfigured, isSignedIn, user } = useAppAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const displayName = currentUserProfile?.fullName || user?.fullName || 'Amina Bello';
+  const displayName =
+    currentUserProfile?.fullName ||
+    user?.fullName ||
+    (isLiveBackend ? 'Your Account' : 'Amina Bello');
   const displayRole =
     currentUserProfile?.role === 'owner'
-      ? 'Owner'
+      ? 'Owner (Personal View)'
       : currentUserProfile?.role === 'staff'
-      ? 'Staff'
+      ? 'Staff (Personal View)'
       : 'Customer';
   const initials = displayName
     .split(' ')
@@ -58,6 +70,7 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
   }[] = [
     { route: 'customer-dashboard', label: 'Overview', Icon: LayoutDashboard },
     { route: 'order-tracking', label: 'Order Tracking', Icon: Truck },
+    { route: 'my-files', label: 'My Files', Icon: FolderOpen },
     { route: 'quotations', label: 'Quotations', Icon: Receipt, count: pendingQuotesCount },
     { route: 'payments', label: 'Payments', Icon: CreditCard },
     { route: 'messaging', label: 'Messages', Icon: MessageSquare, count: unreadMessagesCount },
@@ -75,19 +88,9 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
           <button
             type="button"
             onClick={() => handleNav('home')}
-            className="flex items-center gap-2.5 text-left"
+            className="flex items-center text-left group min-w-0"
           >
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-primary text-on-primary shrink-0">
-              <Wifi className="w-5 h-5" aria-hidden="true" />
-            </span>
-            <div className="flex flex-col">
-              <span className="font-headline text-base font-bold text-on-surface leading-none whitespace-nowrap">
-                OHIS Cyber Space
-              </span>
-              <span className="text-xs font-medium text-primary leading-none mt-1">
-                Customer Portal
-              </span>
-            </div>
+            <BrandLogo surface="light" size="sm" subtitle="Customer Portal" />
           </button>
           <button
             type="button"
@@ -132,7 +135,7 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
         </nav>
       </div>
 
-      <div className="flex flex-col gap-3 pt-6">
+      <div className="flex flex-col gap-2.5 pt-6 border-t border-outline-variant/60">
         <button
           type="button"
           onClick={() => handleNav('request')}
@@ -141,30 +144,51 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
           <Plus className="w-4 h-4" aria-hidden="true" />
           <span>New Request</span>
         </button>
+
         {clerkConfigured && isAdminUser && (
           <button
             type="button"
-            onClick={() => handleNav('admin-dashboard')}
-            className="w-full text-left px-3 py-2 rounded-[10px] text-xs font-semibold text-[#00668A] bg-[#F0F9FF] border border-sky-200/80 hover:bg-[#E0F2FE] transition-colors"
+            onClick={() => {
+              setDrawerOpen(false);
+              exitOwnerCustomerView();
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-[#00668A] bg-[#F0F9FF] border border-sky-200/80 hover:bg-[#E0F2FE] transition-colors"
           >
-            Admin Workspace
+            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Return to Admin Portal</span>
           </button>
         )}
-        {!clerkConfigured && (
-          <button
-            type="button"
-            onClick={() => handleNav('admin-dashboard')}
-            className="w-full text-left px-3 py-2 rounded-[10px] text-xs font-medium text-slate-500 hover:bg-surface-container hover:text-[#00668A] transition-colors"
-          >
-            Owner Dashboard Preview
-          </button>
-        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerOpen(false);
+            openContactSupport();
+          }}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-sm text-on-surface-variant hover:bg-surface-container hover:text-[#00668A] transition-colors"
+        >
+          <Headset className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Contact Support</span>
+        </button>
+
+        <a
+          href={buildWhatsAppSupportUrl(
+            `Hello OHIS Cyber Space, I need assistance with my portal account (${displayName}).`
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-medium text-emerald-700 hover:bg-emerald-50 transition-colors"
+        >
+          <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>WhatsApp Support (0911 338 0413)</span>
+        </a>
+
         <button
           type="button"
           onClick={() => handleNav('home')}
           className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-sm text-on-surface-variant hover:bg-surface-container transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Back to Website</span>
         </button>
       </div>
@@ -174,11 +198,11 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
   return (
     <div className="min-h-screen flex bg-surface-container-low text-on-surface">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 min-h-screen bg-surface border-r border-outline-variant flex-col sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 min-h-screen bg-surface border-r border-outline-variant flex-col sticky top-0 h-[100dvh] overflow-y-auto">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile & Tablet Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
@@ -186,7 +210,7 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
             onClick={() => setDrawerOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-72 max-w-[85vw] bg-surface h-full border-r border-outline-variant shadow-xl">
+          <aside className="relative z-50 w-72 max-w-[85vw] bg-surface h-[100dvh] overflow-y-auto border-r border-outline-variant shadow-xl">
             {sidebarContent}
           </aside>
         </div>
@@ -194,6 +218,23 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
+        {clerkConfigured && isAdminUser && (
+          <div className="bg-[#0B192C] text-white px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-sky-100">
+              Previewing <strong className="text-white">My Customer View</strong> — scoped strictly
+              to your own personal orders to protect customer privacy.
+            </span>
+            <button
+              type="button"
+              onClick={exitOwnerCustomerView}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#38BDF8] text-[#0B192C] font-semibold hover:bg-sky-300 transition-colors whitespace-nowrap"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Return to Admin Portal</span>
+            </button>
+          </div>
+        )}
+
         <header className="sticky top-0 z-20 bg-surface border-b border-outline-variant h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -216,7 +257,9 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
             >
               <Bell className="w-4 h-4" />
               {unreadMessagesCount > 0 && (
-                <span className="sr-only">{unreadMessagesCount} unread</span>
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#00668A] text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">
+                  {unreadMessagesCount}
+                </span>
               )}
             </button>
             <div className="flex items-center gap-2.5 pl-3 border-l border-outline-variant">

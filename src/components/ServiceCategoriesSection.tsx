@@ -67,7 +67,7 @@ export function ServiceCategoriesSection() {
         </Reveal>
 
         {/* Responsive Grid of Visually Rich Category Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 sm:gap-6 items-stretch">
           {activeCategories.map((cat, idx) => {
             const isSelected = selectedCategory === cat.name;
             return (
@@ -149,8 +149,8 @@ export function ServiceCategoriesSection() {
             className="ohis-page-enter rounded-2xl bg-white border border-sky-200/90 shadow-[0_24px_56px_-26px_rgba(11,25,44,0.18)] overflow-hidden"
           >
             {/* Panel Header */}
-            <div className="px-6 sm:px-8 py-6 bg-[#F8FAFC] border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
+            <div className="px-5 sm:px-8 py-5 sm:py-6 bg-[#F8FAFC] border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#00668A]">
                   Selected Category · {groupedServices.length}{' '}
                   {groupedServices.length === 1 ? 'Service' : 'Services'}
@@ -163,7 +163,7 @@ export function ServiceCategoriesSection() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
                 <button
                   type="button"
                   onClick={() =>
@@ -172,7 +172,7 @@ export function ServiceCategoriesSection() {
                       searchQuery: '',
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0F172A] hover:border-[#00668A] hover:text-[#00668A] transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0F172A] hover:border-[#00668A] hover:text-[#00668A] transition-colors whitespace-nowrap"
                 >
                   <span>Open Full Catalogue</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -181,7 +181,7 @@ export function ServiceCategoriesSection() {
                   type="button"
                   onClick={() => setSelectedCategory(null)}
                   aria-label="Close category services"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-[#0F172A] hover:border-slate-300 transition-colors"
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-[#0F172A] hover:border-slate-300 transition-colors"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -258,18 +258,18 @@ export function ServiceCategoriesSection() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => navigate('service-details', { serviceId: srv.id })}
-                        className="px-4 py-2.5 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0F172A] hover:border-[#00668A] hover:text-[#00668A] transition-colors whitespace-nowrap"
+                        className="flex-1 sm:flex-none text-center px-4 py-2.5 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0F172A] hover:border-[#00668A] hover:text-[#00668A] transition-colors whitespace-nowrap"
                       >
                         View Details
                       </button>
                       <button
                         type="button"
                         onClick={() => navigate('request', { serviceId: srv.id })}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] transition-colors whitespace-nowrap"
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] transition-colors whitespace-nowrap"
                       >
                         <span>Start Request</span>
                         <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

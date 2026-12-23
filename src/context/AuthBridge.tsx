@@ -1,13 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ClerkProvider,
-  SignIn,
-  SignUp,
   useAuth as useClerkAuth,
   useClerk,
   useUser,
-} from '@clerk/clerk-react';
+} from '@clerk/react';
 import { X } from 'lucide-react';
+import { ClerkAuthCard } from '../components/ClerkAuthCard';
 
 export interface AppAuthUser {
   id: string;
@@ -16,10 +15,19 @@ export interface AppAuthUser {
   avatarUrl: string | null;
 }
 
+export interface ClerkHealthInfo {
+  valid: boolean;
+  issue?: string;
+  message?: string;
+}
+
 export interface AppAuthContextValue {
   configLoaded: boolean;
   clerkConfigured: boolean;
+  clerkHealth: ClerkHealthInfo | null;
   supabaseConfigured: boolean;
+  paystackConfigured: boolean;
+  emailConfigured: boolean;
   authLoaded: boolean;
   isSignedIn: boolean;
   user: AppAuthUser | null;
@@ -31,18 +39,42 @@ export interface AppAuthContextValue {
 
 const AppAuthContext = createContext<AppAuthContextValue | null>(null);
 
+// Stable top-level appearance object so ClerkProvider never re-runs __unstable__updateProps
+// and Clerk's UserButton styles integrate cleanly with Tailwind CSS v4's @layer clerk declaration.
+const CLERK_APPEARANCE = {
+  cssLayerName: 'clerk',
+} as const;
+
 interface RuntimeConfig {
   loaded: boolean;
   clerkConfigured: boolean;
+  clerkHealth: ClerkHealthInfo | null;
   supabaseConfigured: boolean;
+  paystackConfigured: boolean;
+  emailConfigured: boolean;
   clerkPublishableKey: string;
+}
+
+function cleanPubKey(raw: string | undefined): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  val = val.replace(/\s+/g, '');
+  return val.startsWith('pk_') && !val.includes('...') ? val : '';
 }
 
 function ClerkAuthModal({
   mode,
+  onSwitchMode,
   onClose,
 }: {
   mode: 'sign-in' | 'sign-up';
+  onSwitchMode: (next: 'sign-in' | 'sign-up') => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -72,11 +104,8 @@ function ClerkAuthModal({
         >
           <X className="w-4 h-4" />
         </button>
-        {mode === 'sign-in' ? (
-          <SignIn routing="virtual" />
-        ) : (
-          <SignUp routing="virtual" />
-        )}
+
+        <ClerkAuthCard mode={mode} onModeChange={onSwitchMode} onSuccess={onClose} />
       </div>
     </div>
   );
@@ -132,7 +161,10 @@ function ClerkConnectedBridge({
     () => ({
       configLoaded: config.loaded,
       clerkConfigured: true,
+      clerkHealth: config.clerkHealth,
       supabaseConfigured: config.supabaseConfigured,
+      paystackConfigured: config.paystackConfigured,
+      emailConfigured: config.emailConfigured,
       authLoaded: isLoaded,
       isSignedIn: Boolean(isSignedIn),
       user,
@@ -141,26 +173,46 @@ function ClerkConnectedBridge({
       openSignUp: () => setModalMode('sign-up'),
       signOut,
     }),
-    [config.loaded, config.supabaseConfigured, isLoaded, isSignedIn, user, safeGetToken, signOut]
+    [
+      config.loaded,
+      config.clerkHealth,
+      config.supabaseConfigured,
+      config.paystackConfigured,
+      config.emailConfigured,
+      isLoaded,
+      isSignedIn,
+      user,
+      safeGetToken,
+      signOut,
+    ]
   );
 
   return (
     <AppAuthContext.Provider value={value}>
       {children}
-      {modalMode && <ClerkAuthModal mode={modalMode} onClose={() => setModalMode(null)} />}
+      {modalMode && (
+        <ClerkAuthModal
+          mode={modalMode}
+          onSwitchMode={setModalMode}
+          onClose={() => setModalMode(null)}
+        />
+      )}
     </AppAuthContext.Provider>
   );
 }
 
 export function AuthBridgeProvider({ children }: { children: React.ReactNode }) {
-  const envPubKey = (import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined)?.trim() ?? '';
-  const initialValidKey =
-    envPubKey.startsWith('pk_') && !envPubKey.includes('...') ? envPubKey : '';
+  const initialValidKey = cleanPubKey(
+    import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
+  );
 
   const [config, setConfig] = useState<RuntimeConfig>({
     loaded: false,
     clerkConfigured: Boolean(initialValidKey),
+    clerkHealth: null,
     supabaseConfigured: false,
+    paystackConfigured: false,
+    emailConfigured: false,
     clerkPublishableKey: initialValidKey,
   });
 
@@ -172,7 +224,10 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
         (
           data: {
             clerkConfigured?: boolean;
+            clerkHealth?: ClerkHealthInfo;
             supabaseConfigured?: boolean;
+            paystackConfigured?: boolean;
+            emailConfigured?: boolean;
             clerkPublishableKey?: string;
           } | null
         ) => {
@@ -180,11 +235,14 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
             if (active) setConfig((prev) => ({ ...prev, loaded: true }));
             return;
           }
-          const key = data.clerkPublishableKey?.trim() || initialValidKey;
+          const key = cleanPubKey(data.clerkPublishableKey) || initialValidKey;
           setConfig({
             loaded: true,
             clerkConfigured: Boolean(data.clerkConfigured && key),
+            clerkHealth: data.clerkHealth ?? null,
             supabaseConfigured: Boolean(data.supabaseConfigured),
+            paystackConfigured: Boolean(data.paystackConfigured),
+            emailConfigured: Boolean(data.emailConfigured),
             clerkPublishableKey: key,
           });
         }
@@ -201,7 +259,10 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     () => ({
       configLoaded: config.loaded,
       clerkConfigured: false,
+      clerkHealth: config.clerkHealth,
       supabaseConfigured: config.supabaseConfigured,
+      paystackConfigured: config.paystackConfigured,
+      emailConfigured: config.emailConfigured,
       authLoaded: config.loaded,
       isSignedIn: false,
       user: null,
@@ -210,12 +271,22 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
       openSignUp: () => {},
       signOut: async () => {},
     }),
-    [config.loaded, config.supabaseConfigured]
+    [
+      config.loaded,
+      config.clerkHealth,
+      config.supabaseConfigured,
+      config.paystackConfigured,
+      config.emailConfigured,
+    ]
   );
 
   if (config.clerkConfigured && config.clerkPublishableKey) {
     return (
-      <ClerkProvider publishableKey={config.clerkPublishableKey}>
+      <ClerkProvider
+        publishableKey={config.clerkPublishableKey}
+        afterSignOutUrl="/"
+        appearance={CLERK_APPEARANCE}
+      >
         <ClerkConnectedBridge config={config}>{children}</ClerkConnectedBridge>
       </ClerkProvider>
     );

@@ -1,17 +1,24 @@
-import React, { useMemo, useState } from 'react';
-import { UserButton } from '@clerk/clerk-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { UserButton } from '@clerk/react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  BarChart3,
+  Bell,
   Check,
   ClipboardList,
+  Download,
   Edit3,
+  FileText,
+  FolderOpen,
   FolderPlus,
   Headset,
   LayoutDashboard,
+  Mail,
   Menu,
   MessageSquare,
   PauseCircle,
+  Phone,
   PlayCircle,
   Plus,
   RefreshCw,
@@ -20,9 +27,12 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
+import { BrandLogoManagerCard } from '../components/admin/BrandLogoManagerCard';
 import { CategoryEditorModal } from '../components/admin/CategoryEditorModal';
 import { OrderDetailDrawer } from '../components/admin/OrderDetailDrawer';
 import {
@@ -35,7 +45,15 @@ import { useAppAuth } from '../context/AuthBridge';
 import { formatNaira } from '../data/seed';
 import type { ServiceCategoryItem, ServiceItem, UserRole } from '../data/types';
 
-type AdminTab = 'overview' | 'orders' | 'services' | 'customers' | 'messages' | 'team';
+type AdminTab =
+  | 'overview'
+  | 'orders'
+  | 'files'
+  | 'services'
+  | 'customers'
+  | 'messages'
+  | 'reports'
+  | 'team';
 type OrderFilter = 'all' | 'needs-quote' | 'awaiting-payment' | 'in-progress' | 'completed';
 
 const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
@@ -47,9 +65,13 @@ const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
     title: 'Orders & Fulfillment',
     subtitle: 'Review customer briefs, issue quotations, update stages, and upload deliverables',
   },
+  files: {
+    title: 'File & Delivery Center',
+    subtitle: 'Centralized view of customer uploads and published deliverables across all orders',
+  },
   services: {
     title: 'Services & Pricing',
-    subtitle: 'Create unlimited categories and services, edit prices, and manage add-ons',
+    subtitle: 'Create unlimited categories and services, edit pricing rules, and manage add-ons',
   },
   customers: {
     title: 'Customers',
@@ -59,9 +81,13 @@ const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
     title: 'Messages & Escalations',
     subtitle: 'Direct customer order threads and escalations handed off from OHIS',
   },
+  reports: {
+    title: 'Reports & Activity',
+    subtitle: 'Revenue, outstanding balances, popular services, and live business activity',
+  },
   team: {
-    title: 'Team & Access',
-    subtitle: 'Owner & staff permissions and client account handover',
+    title: 'Brand & Team',
+    subtitle: 'Website logo upload, owner & staff permissions, and client account handover',
   },
 };
 
@@ -78,11 +104,16 @@ export function AdminDashboardPage() {
     currentUserProfile,
     isLiveBackend,
     backendLoading,
+    unreadAdminNotificationsCount,
     refreshWorkspace,
+    enterOwnerCustomerView,
     navigate,
     downloadOrderFile,
     sendMessage,
     adminIssueQuote,
+    adminApproveOrder,
+    adminDeclineOrder,
+    adminRequestMoreInfo,
     adminAdvanceStage,
     adminSetOrderStage,
     adminSendReminder,
@@ -94,12 +125,34 @@ export function AdminDashboardPage() {
     adminDeleteService,
     adminUpdateServicePrice,
     adminResolveEscalation,
+    adminMarkEscalationRead,
+    adminMarkAllNotificationsRead,
     adminUpdateMemberRole,
   } = useApp();
-  const { clerkConfigured, isSignedIn } = useAppAuth();
+  const { clerkConfigured, isSignedIn, paystackConfigured, emailConfigured } = useAppAuth();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (notificationsRef.current && !notificationsRef.current.contains(e.target as Node)) {
+        setNotificationsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotificationsOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notificationsOpen]);
 
   // Orders state
   const [orderSearch, setOrderSearch] = useState('');
@@ -124,6 +177,14 @@ export function AdminDashboardPage() {
   const [activeThreadId, setActiveThreadId] = useState<string>(threads[0]?.id ?? '');
   const [replyText, setReplyText] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
+
+  // Centralized File & Delivery Center state
+  const [fileKindFilter, setFileKindFilter] = useState<'all' | 'input' | 'deliverable'>('all');
+  const [fileSearch, setFileSearch] = useState('');
+  const [quickDeliverOrderId, setQuickDeliverOrderId] = useState<string>('');
+  const [quickDeliverRaw, setQuickDeliverRaw] = useState<File | null>(null);
+  const [quickDeliverName, setQuickDeliverName] = useState('');
+  const [quickDelivering, setQuickDelivering] = useState(false);
 
   const selectedOrder = useMemo(
     () => (selectedOrderId ? orders.find((o) => o.id === selectedOrderId) ?? null : null),
@@ -201,6 +262,125 @@ export function AdminDashboardPage() {
     );
   }, [customers, customerSearch]);
 
+  // Centralized files across all orders
+  const allAdminFiles = useMemo(() => {
+    const rows: {
+      orderId: string;
+      customerName: string;
+      serviceTitle: string;
+      file: (typeof orders)[number]['files'][number];
+    }[] = [];
+    orders.forEach((o) => {
+      o.files.forEach((f) => {
+        rows.push({
+          orderId: o.id,
+          customerName: o.customerName,
+          serviceTitle: o.serviceTitle,
+          file: f,
+        });
+      });
+    });
+    return rows;
+  }, [orders]);
+
+  const filteredAdminFiles = useMemo(() => {
+    const q = fileSearch.trim().toLowerCase();
+    return allAdminFiles.filter((row) => {
+      if (fileKindFilter !== 'all' && row.file.kind !== fileKindFilter) return false;
+      if (
+        q &&
+        !row.file.name.toLowerCase().includes(q) &&
+        !row.orderId.toLowerCase().includes(q) &&
+        !row.customerName.toLowerCase().includes(q) &&
+        !row.serviceTitle.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allAdminFiles, fileKindFilter, fileSearch]);
+
+  // Reports & Activity metrics
+  const reportsData = useMemo(() => {
+    const outstandingTotal = orders.reduce((sum, o) => {
+      if (o.statusLabel === 'Declined' || o.amount === null) return sum;
+      return sum + Math.max(0, o.amount - o.paidAmount);
+    }, 0);
+    const completedOrders = orders.filter((o) => o.stageIndex === 10).length;
+    const declinedOrders = orders.filter((o) => o.statusLabel === 'Declined').length;
+    const awaitingCustomerOrders = orders.filter(
+      (o) => o.actionRequiredBy === 'customer' && o.statusLabel !== 'Completed' && o.statusLabel !== 'Declined'
+    ).length;
+
+    const byServiceMap = new Map<
+      string,
+      { serviceTitle: string; orderCount: number; collected: number; quoted: number }
+    >();
+    orders.forEach((o) => {
+      const existing = byServiceMap.get(o.serviceTitle) ?? {
+        serviceTitle: o.serviceTitle,
+        orderCount: 0,
+        collected: 0,
+        quoted: 0,
+      };
+      existing.orderCount += 1;
+      existing.collected += o.paidAmount;
+      existing.quoted += o.amount ?? 0;
+      byServiceMap.set(o.serviceTitle, existing);
+    });
+    const popularServices = Array.from(byServiceMap.values()).sort(
+      (a, b) => b.orderCount - a.orderCount || b.collected - a.collected
+    );
+
+    const recentActivity = orders
+      .flatMap((o) =>
+        o.timeline.slice(-2).map((ev, idx) => ({
+          id: `${o.id}-${ev.stage}-${idx}`,
+          orderId: o.id,
+          customerName: o.customerName,
+          serviceTitle: o.serviceTitle,
+          title: ev.title,
+          detail: ev.detail,
+          timestamp: ev.timestamp,
+        }))
+      )
+      .slice(0, 10);
+
+    return {
+      outstandingTotal,
+      completedOrders,
+      declinedOrders,
+      awaitingCustomerOrders,
+      popularServices,
+      recentActivity,
+    };
+  }, [orders]);
+
+  const deliverableTargetOrders = useMemo(
+    () => orders.filter((o) => o.stageIndex < 10 && o.statusLabel !== 'Declined'),
+    [orders]
+  );
+
+  const effectiveQuickDeliverOrderId =
+    quickDeliverOrderId && deliverableTargetOrders.some((o) => o.id === quickDeliverOrderId)
+      ? quickDeliverOrderId
+      : deliverableTargetOrders[0]?.id ?? '';
+
+  const handleQuickDeliverSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetId = effectiveQuickDeliverOrderId;
+    const name = quickDeliverRaw?.name || quickDeliverName.trim();
+    if (!targetId || !name) return;
+    setQuickDelivering(true);
+    try {
+      await adminAdvanceStage(targetId, name, quickDeliverRaw ?? undefined);
+      setQuickDeliverRaw(null);
+      setQuickDeliverName('');
+    } finally {
+      setQuickDelivering(false);
+    }
+  };
+
   const ownerName = currentUserProfile?.fullName || 'OHIS Cyber Space Owner';
   const ownerRoleLabel =
     currentUserProfile?.role === 'staff' ? 'Staff Administrator' : 'Business Owner';
@@ -248,6 +428,12 @@ export function AdminDashboardPage() {
       count: ongoingOrders.length,
     },
     {
+      id: 'files',
+      label: 'File & Delivery Center',
+      Icon: FolderOpen,
+      count: allAdminFiles.length,
+    },
+    {
       id: 'services',
       label: 'Services & Pricing',
       Icon: Tag,
@@ -261,7 +447,8 @@ export function AdminDashboardPage() {
       count: openEscalations.length,
       urgent: openEscalations.length > 0,
     },
-    { id: 'team', label: 'Team & Access', Icon: ShieldCheck },
+    { id: 'reports', label: 'Reports & Activity', Icon: BarChart3 },
+    { id: 'team', label: 'Brand & Team', Icon: ShieldCheck },
   ];
 
   const handleTabSelect = (tab: AdminTab) => {
@@ -277,19 +464,9 @@ export function AdminDashboardPage() {
           <button
             type="button"
             onClick={() => handleTabSelect('overview')}
-            className="flex items-center gap-2.5 text-left"
+            className="flex items-center text-left group min-w-0"
           >
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#0B192C] text-[#38BDF8] font-display font-bold text-base shrink-0">
-              O
-            </span>
-            <div className="min-w-0">
-              <p className="font-display text-sm font-bold text-[#0B192C] leading-none truncate">
-                OHIS Cyber Space
-              </p>
-              <p className="text-[11px] font-semibold text-[#00668A] leading-none mt-1">
-                Administration Workspace
-              </p>
-            </div>
+            <BrandLogo surface="light" size="sm" subtitle="Administration" />
           </button>
           <button
             type="button"
@@ -344,16 +521,26 @@ export function AdminDashboardPage() {
 
       {/* Bottom Workspace Links */}
       <div className="pt-5 border-t border-slate-200 space-y-2">
-        <div className="px-3 py-2.5 rounded-xl bg-[#F8FBFE] border border-slate-200/80">
-          <p className="text-xs font-semibold text-[#0B192C] truncate">{ownerName}</p>
-          <p className="text-[11px] text-[#00668A] font-medium mt-0.5">{ownerRoleLabel}</p>
+        <div className="px-3 py-2.5 rounded-xl bg-[#F8FBFE] border border-slate-200/80 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[#0B192C] truncate">{ownerName}</p>
+            <p className="text-[11px] text-[#00668A] font-medium mt-0.5">{ownerRoleLabel}</p>
+          </div>
+          {clerkConfigured && isSignedIn && (
+            <div className="sm:hidden shrink-0">
+              <UserButton />
+            </div>
+          )}
         </div>
         <button
           type="button"
-          onClick={() => navigate('customer-dashboard')}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            enterOwnerCustomerView();
+          }}
           className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-xs font-semibold text-slate-600 hover:bg-[#F0F9FF] hover:text-[#00668A] transition-colors"
         >
-          <span>Customer Portal</span>
+          <span>My Customer View</span>
           <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
         <button
@@ -371,11 +558,11 @@ export function AdminDashboardPage() {
   return (
     <div className="min-h-screen flex bg-[#F8FBFE] text-[#0F172A]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200 bg-white sticky top-0 h-screen flex-col">
+      <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200 bg-white sticky top-0 h-[100dvh] overflow-y-auto flex-col">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Sidebar Drawer */}
+      {/* Mobile & Tablet Sidebar Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
@@ -383,7 +570,7 @@ export function AdminDashboardPage() {
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 shadow-2xl">
+          <aside className="relative z-50 w-72 max-w-[85vw] bg-white h-[100dvh] overflow-y-auto border-r border-slate-200 shadow-2xl">
             {sidebarContent}
           </aside>
         </div>
@@ -413,6 +600,153 @@ export function AdminDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {/* Live Admin Notification Bell & Inbox Drawer */}
+            <div className="relative" ref={notificationsRef}>
+              <button
+                type="button"
+                aria-label={`Admin notifications (${unreadAdminNotificationsCount} unread)`}
+                aria-expanded={notificationsOpen}
+                onClick={() => setNotificationsOpen((prev) => !prev)}
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-slate-200 bg-white text-slate-600 hover:border-[#00668A] hover:text-[#00668A] transition-colors"
+              >
+                <Bell className="w-4 h-4" aria-hidden="true" />
+                {unreadAdminNotificationsCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold font-mono tabular-nums flex items-center justify-center">
+                    {unreadAdminNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              {notificationsOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Admin Notifications"
+                  className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 sm:w-[390px] rounded-2xl bg-white border border-slate-200 shadow-[0_24px_54px_-16px_rgba(11,25,44,0.28)] z-50 overflow-hidden"
+                >
+                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F8FBFE] flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-[#0B192C]">Admin Notifications</p>
+                      <p className="text-[11px] text-slate-500">
+                        {unreadAdminNotificationsCount} unread support alert
+                        {unreadAdminNotificationsCount === 1 ? '' : 's'} ·{' '}
+                        {pendingReviewOrders.length} awaiting quote
+                      </p>
+                    </div>
+                    {unreadAdminNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void adminMarkAllNotificationsRead()}
+                        className="text-xs font-semibold text-[#00668A] hover:underline whitespace-nowrap"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-100">
+                    {escalations.length === 0 && pendingReviewOrders.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500">
+                        All caught up. New human support messages and service requests will appear
+                        here automatically.
+                      </div>
+                    ) : (
+                      <>
+                        {escalations.slice(0, 8).map((esc) => {
+                          const isUnread = esc.status === 'Open' && !esc.adminRead;
+                          return (
+                            <button
+                              key={esc.id}
+                              type="button"
+                              onClick={() => {
+                                void adminMarkEscalationRead(esc.id);
+                                if (esc.threadId) setActiveThreadId(esc.threadId);
+                                handleTabSelect('messages');
+                                setNotificationsOpen(false);
+                              }}
+                              className={`w-full text-left px-4 py-3.5 transition-colors hover:bg-[#F0F9FF] ${
+                                isUnread ? 'bg-[#F0F9FF]/60' : 'bg-white'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-semibold text-[#00668A] truncate">
+                                  {esc.ticketRef ? `${esc.ticketRef} · ` : ''}
+                                  {esc.topic}
+                                </span>
+                                <span className="text-slate-400 shrink-0">{esc.createdAt}</span>
+                              </div>
+                              <p className="text-xs font-semibold text-[#0B192C] mt-1">
+                                {esc.customerName}
+                                {esc.urgency === 'Urgent' && (
+                                  <span className="ml-2 text-[#DC2626] font-semibold">
+                                    · Urgent
+                                  </span>
+                                )}
+                                {isUnread && (
+                                  <span className="ml-2 text-[#00668A] font-semibold">· New</span>
+                                )}
+                              </p>
+                              <p className="text-xs text-slate-600 line-clamp-2 mt-0.5">
+                                {esc.summary}
+                              </p>
+                              {esc.contactEmail && (
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">
+                                  {esc.contactEmail}
+                                  {esc.contactPhone ? ` · ${esc.contactPhone}` : ''}
+                                </p>
+                              )}
+                            </button>
+                          );
+                        })}
+
+                        {pendingReviewOrders.slice(0, 3).map((ord) => (
+                          <button
+                            key={ord.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedOrderId(ord.id);
+                              handleTabSelect('orders');
+                              setNotificationsOpen(false);
+                            }}
+                            className="w-full text-left px-4 py-3 hover:bg-[#F8FBFE] transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-mono font-semibold text-[#D97706]">
+                                {ord.id} · Pending Quote
+                              </span>
+                              <span className="text-slate-400 shrink-0">{ord.createdAt}</span>
+                            </div>
+                            <p className="text-xs font-semibold text-[#0B192C] mt-1">
+                              {ord.customerName} — {ord.serviceTitle}
+                            </p>
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="px-4 py-2.5 border-t border-slate-200 bg-[#F8FBFE] flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleTabSelect('messages');
+                        setNotificationsOpen(false);
+                      }}
+                      className="text-xs font-semibold text-[#00668A] hover:underline"
+                    >
+                      Open Support Inbox
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void refreshWorkspace()}
+                      className="text-xs font-medium text-slate-500 hover:text-[#0B192C]"
+                    >
+                      Refresh now
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {isLiveBackend && (
               <button
                 type="button"
@@ -430,10 +764,11 @@ export function AdminDashboardPage() {
                 setEditingService(null);
                 setServiceModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[#00516E] transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[#00516E] transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>New Service</span>
+              <span className="hidden sm:inline">New Service</span>
+              <span className="sm:hidden">New</span>
             </button>
             {clerkConfigured && isSignedIn && (
               <div className="hidden sm:flex items-center pl-2 border-l border-slate-200">
@@ -1192,51 +1527,115 @@ export function AdminDashboardPage() {
                     </div>
                   </div>
                   <div className="divide-y divide-slate-100">
-                    {escalations.map((esc) => (
-                      <div
-                        key={esc.id}
-                        className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#0B192C]">
-                            {esc.customerName} · {esc.topic}
-                          </p>
-                          <p className="text-xs text-slate-600 mt-0.5">{esc.summary}</p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">
-                            <span
-                              className={
-                                esc.status === 'Open'
-                                  ? 'text-[#D97706] font-semibold'
-                                  : 'text-[#16A34A] font-semibold'
-                              }
-                            >
-                              {esc.status}
-                            </span>{' '}
-                            · {esc.createdAt}
-                          </p>
+                    {escalations.map((esc) => {
+                      const isUnread = esc.status === 'Open' && !esc.adminRead;
+                      return (
+                        <div
+                          key={esc.id}
+                          className={`px-6 py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4 ${
+                            isUnread ? 'bg-[#F0F9FF]/50' : 'bg-white'
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                              {esc.ticketRef && (
+                                <span className="font-mono font-semibold text-[#00668A]">
+                                  {esc.ticketRef}
+                                </span>
+                              )}
+                              <span
+                                className={
+                                  esc.status === 'Open'
+                                    ? 'text-[#D97706] font-semibold'
+                                    : 'text-[#16A34A] font-semibold'
+                                }
+                              >
+                                {esc.status}
+                              </span>
+                              {esc.urgency === 'Urgent' && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#DC2626] font-semibold">Urgent</span>
+                                </>
+                              )}
+                              {isUnread && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#00668A] font-semibold">Unread</span>
+                                </>
+                              )}
+                              <span aria-hidden="true">·</span>
+                              <span>{esc.createdAt}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0B192C]">
+                              {esc.customerName} — {esc.topic}
+                            </p>
+                            <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                              {esc.summary}
+                            </p>
+                            {esc.ohisSummary && (
+                              <p className="text-xs text-slate-500 pt-1">
+                                <strong className="text-slate-600">OHIS Chat Context:</strong>{' '}
+                                {esc.ohisSummary}
+                              </p>
+                            )}
+                            {(esc.contactEmail || esc.contactPhone) && (
+                              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-600">
+                                {esc.contactEmail && (
+                                  <a
+                                    href={`mailto:${esc.contactEmail}?subject=${encodeURIComponent(
+                                      `Re: ${esc.topic} (${esc.ticketRef || 'OHIS Cyber Space Support'})`
+                                    )}`}
+                                    className="inline-flex items-center gap-1.5 text-[#00668A] font-medium hover:underline"
+                                  >
+                                    <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{esc.contactEmail}</span>
+                                  </a>
+                                )}
+                                {esc.contactPhone && (
+                                  <span className="inline-flex items-center gap-1.5 font-mono text-[12px]">
+                                    <Phone className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                    <span>{esc.contactPhone}</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {esc.threadId && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void adminMarkEscalationRead(esc.id);
+                                  setActiveThreadId(esc.threadId!);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E]"
+                              >
+                                Open Thread
+                              </button>
+                            )}
+                            {isUnread && (
+                              <button
+                                type="button"
+                                onClick={() => void adminMarkEscalationRead(esc.id)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:border-[#00668A] hover:text-[#00668A]"
+                              >
+                                Mark Read
+                              </button>
+                            )}
+                            {esc.status === 'Open' && (
+                              <button
+                                type="button"
+                                onClick={() => void adminResolveEscalation(esc.id)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:border-[#16A34A] hover:text-[#16A34A]"
+                              >
+                                Resolve
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {esc.threadId && (
-                            <button
-                              type="button"
-                              onClick={() => setActiveThreadId(esc.threadId!)}
-                              className="px-3 py-1.5 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E]"
-                            >
-                              Open Thread
-                            </button>
-                          )}
-                          {esc.status === 'Open' && (
-                            <button
-                              type="button"
-                              onClick={() => void adminResolveEscalation(esc.id)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:border-[#16A34A] hover:text-[#16A34A]"
-                            >
-                              Resolve
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
@@ -1351,10 +1750,343 @@ export function AdminDashboardPage() {
           )}
 
           {/* ================================================================
+              TAB: FILE & DELIVERY CENTER (PROPOSAL SECTION 10.F)
+             ================================================================ */}
+          {activeTab === 'files' && (
+            <div className="space-y-6">
+              {/* Quick Publish Deliverable */}
+              {deliverableTargetOrders.length > 0 && (
+                <form
+                  onSubmit={handleQuickDeliverSubmit}
+                  className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <Upload className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                    <h2 className="font-display text-base font-bold text-[#0B192C]">
+                      Quick Publish Deliverable to Customer
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                    <select
+                      aria-label="Choose order for deliverable"
+                      value={effectiveQuickDeliverOrderId}
+                      onChange={(e) => setQuickDeliverOrderId(e.target.value)}
+                      className="md:col-span-4 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                    >
+                      {deliverableTargetOrders.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.id} · {o.customerName} ({o.serviceTitle})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="file"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        setQuickDeliverRaw(f);
+                        if (f) setQuickDeliverName(f.name);
+                      }}
+                      className="md:col-span-3 block w-full text-xs text-slate-600 file:mr-2 file:px-2.5 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-[#F8FBFE] file:text-xs file:font-semibold"
+                    />
+                    <input
+                      type="text"
+                      value={quickDeliverName}
+                      onChange={(e) => setQuickDeliverName(e.target.value)}
+                      placeholder="Deliverable filename (e.g. Final_CV.pdf)"
+                      className="md:col-span-3 px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={quickDelivering || (!quickDeliverRaw && !quickDeliverName.trim())}
+                      className="md:col-span-2 px-4 py-2 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {quickDelivering ? 'Publishing...' : 'Publish File'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Filters */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'all' as const, label: `All Files (${allAdminFiles.length})` },
+                    {
+                      id: 'input' as const,
+                      label: `Customer Uploads (${allAdminFiles.filter((f) => f.file.kind === 'input').length})`,
+                    },
+                    {
+                      id: 'deliverable' as const,
+                      label: `Deliverables (${allAdminFiles.filter((f) => f.file.kind === 'deliverable').length})`,
+                    },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setFileKindFilter(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        fileKindFilter === tab.id
+                          ? 'bg-[#0B192C] text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:border-[#00668A]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <label className="relative flex items-center sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={fileSearch}
+                    onChange={(e) => setFileSearch(e.target.value)}
+                    placeholder="Search file, customer, order..."
+                    className="w-full pl-9 pr-3 py-2 rounded-[10px] bg-white border border-slate-200 text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              {/* Files Table */}
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                {filteredAdminFiles.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-slate-500">
+                    No files match the current filter.
+                  </div>
+                ) : (
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-[#F8FBFE] border-b border-slate-200">
+                      <tr>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">File</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Order &amp; Customer</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Type</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">Size</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredAdminFiles.map((row) => (
+                        <tr key={`${row.orderId}-${row.file.id}`} className="hover:bg-[#F8FBFE]">
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 text-[#00668A] shrink-0" aria-hidden="true" />
+                              <span className="text-xs font-semibold text-[#0B192C] truncate max-w-[220px]">
+                                {row.file.name}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderId(row.orderId)}
+                              className="text-left hover:underline"
+                            >
+                              <span className="font-mono text-xs font-semibold text-[#00668A] block">
+                                {row.orderId}
+                              </span>
+                              <span className="text-xs text-slate-500">
+                                {row.customerName} · {row.serviceTitle}
+                              </span>
+                            </button>
+                          </td>
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            <span
+                              className={`text-xs font-semibold ${
+                                row.file.kind === 'deliverable'
+                                  ? 'text-[#16A34A]'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              {row.file.kind === 'deliverable' ? 'Deliverable' : 'Customer Upload'}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap">
+                            {row.file.sizeLabel}
+                          </td>
+                          <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => void downloadOrderFile(row.orderId, row.file)}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#00668A] hover:underline"
+                            >
+                              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Download</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              TAB: REPORTS & ACTIVITY OVERVIEW (PROPOSAL SECTION 10.H)
+             ================================================================ */}
+          {activeTab === 'reports' && (
+            <div className="space-y-6">
+              {/* Financial & Order Health KPIs */}
+              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Collected Revenue</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {formatNaira(totalRevenue)}
+                  </p>
+                  <p className="text-xs text-[#16A34A] font-medium mt-1.5 tabular-nums">
+                    {receipts.length} verified receipts
+                  </p>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Outstanding Balances</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {formatNaira(reportsData.outstandingTotal)}
+                  </p>
+                  <p className="text-xs text-[#D97706] font-medium mt-1.5">
+                    Unpaid quotes &amp; deposit balances
+                  </p>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Order Completion</p>
+                  <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums mt-2">
+                    {reportsData.completedOrders} / {orders.length}
+                  </p>
+                  <p className="text-xs text-slate-500 font-medium mt-1.5 tabular-nums">
+                    {reportsData.awaitingCustomerOrders} awaiting customer ·{' '}
+                    {reportsData.declinedOrders} declined
+                  </p>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                  <p className="text-xs font-semibold text-slate-500">Live Integrations</p>
+                  <div className="mt-2.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600">Paystack Checkout</span>
+                      <span
+                        className={`font-semibold ${
+                          paystackConfigured ? 'text-[#16A34A]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {paystackConfigured ? 'Live Key Active' : 'Preview Mode'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600">Email Alerts</span>
+                      <span
+                        className={`font-semibold ${
+                          emailConfigured ? 'text-[#16A34A]' : 'text-[#D97706]'
+                        }`}
+                      >
+                        {emailConfigured ? 'Resend Active' : 'Add RESEND_API_KEY'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Popular Services Table */}
+                <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE]">
+                    <h2 className="font-display text-base font-bold text-[#0B192C]">
+                      Popular Services Breakdown
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Order volume and collected revenue per OHIS Cyber Space service.
+                    </p>
+                  </div>
+                  {reportsData.popularServices.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      Service analytics will populate as orders come in.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-[#F8FBFE]/60 border-b border-slate-200">
+                          <tr>
+                            <th className="px-5 py-3 text-xs font-semibold text-slate-500">
+                              Service
+                            </th>
+                            <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                              Orders
+                            </th>
+                            <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
+                              Collected
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                          {reportsData.popularServices.map((row) => (
+                            <tr key={row.serviceTitle} className="hover:bg-[#F8FBFE]">
+                              <td className="px-5 py-3.5 text-xs font-semibold text-[#0B192C]">
+                                {row.serviceTitle}
+                              </td>
+                              <td className="px-5 py-3.5 text-xs font-mono text-right tabular-nums text-slate-700">
+                                {row.orderCount}
+                              </td>
+                              <td className="px-5 py-3.5 text-xs font-mono font-semibold text-right tabular-nums text-[#00668A]">
+                                {formatNaira(row.collected)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+
+                {/* Recent Business Activity */}
+                <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE]">
+                    <h2 className="font-display text-base font-bold text-[#0B192C]">
+                      Recent Business Activity
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Latest timeline events across all customer orders.
+                    </p>
+                  </div>
+                  {reportsData.recentActivity.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-500">
+                      No order activity recorded yet.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                      {reportsData.recentActivity.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          onClick={() => setSelectedOrderId(ev.orderId)}
+                          className="w-full text-left px-5 py-3.5 hover:bg-[#F8FBFE] transition-colors"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-mono font-semibold text-[#00668A]">
+                              {ev.orderId} · {ev.customerName}
+                            </span>
+                            <span className="text-slate-400 shrink-0">{ev.timestamp}</span>
+                          </div>
+                          <p className="text-xs font-semibold text-[#0B192C] mt-1">{ev.title}</p>
+                          <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{ev.detail}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
               TAB 6: TEAM & ACCESS (PROPOSAL SECTION 10.9)
              ================================================================ */}
           {activeTab === 'team' && (
             <div className="space-y-6">
+              <BrandLogoManagerCard />
+
               <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
                 <h2 className="font-display text-base font-bold text-[#0B192C]">
                   Primary Owner Handover
@@ -1364,11 +2096,12 @@ export function AdminDashboardPage() {
                   <span className="font-mono text-xs bg-[#F0F9FF] text-[#00668A] px-1.5 py-0.5 rounded">
                     OWNER_EMAILS
                   </span>{' '}
-                  environment variable (currently defaulting to{' '}
-                  <span className="font-mono text-xs text-[#0B192C]">mularn622@gmail.com</span>).
-                  When you hand over the platform to the client, simply update{' '}
+                  environment variable (currently configured for{' '}
+                  <span className="font-mono text-xs text-[#0B192C]">mularn622@gmail.com</span> and{' '}
+                  <span className="font-mono text-xs text-[#0B192C]">ohisemmy14@gmail.com</span>).
+                  To update primary owners anytime, simply edit{' '}
                   <span className="font-mono text-xs">OWNER_EMAILS</span> in Settings &gt; Secrets
-                  to the client&rsquo;s email address — no code edits required.
+                  — no code edits required.
                 </p>
               </section>
 
@@ -1461,6 +2194,9 @@ export function AdminDashboardPage() {
           order={selectedOrder}
           onClose={() => setSelectedOrderId(null)}
           onIssueQuote={adminIssueQuote}
+          onApproveOrder={adminApproveOrder}
+          onDeclineOrder={adminDeclineOrder}
+          onRequestMoreInfo={adminRequestMoreInfo}
           onSetStage={adminSetOrderStage}
           onUploadDeliverable={(orderId, name, rawFile) =>
             adminAdvanceStage(orderId, name, rawFile)

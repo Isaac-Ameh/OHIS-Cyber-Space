@@ -1,12 +1,14 @@
 import crypto from 'crypto';
-import { Router, type Response } from 'express';
+import express, { Router, type Response } from 'express';
 import {
+  checkClerkHealth,
   getClerkPublishableKey,
   isClerkConfigured,
   isProtectedOwnerEmail,
   requireAuth,
   requireOwnerOnly,
   requireStaffOrOwner,
+  resolveOptionalAuth,
   type AuthedRequest,
 } from './auth.ts';
 import {
@@ -29,9 +31,285 @@ import {
   ORDER_STAGES_LIST,
   sanitizeFileName,
 } from './supabase.ts';
+import { calculateAuthoritativeQuote } from './pricing.ts';
+import {
+  getOwnerNotificationEmails,
+  isEmailConfigured,
+  sendTransactionalEmail,
+} from './notifications.ts';
+import { getGroqKeyCount, isGroqConfigured } from './groqRotator.ts';
+
+function isPaystackConfigured(): boolean {
+  const key = process.env.PAYSTACK_SECRET_KEY?.trim();
+  return Boolean(key && key.startsWith('sk_') && key.length > 20);
+}
+
+function isMissingColumnError(err: unknown): boolean {
+  const info = extractSupabaseError(err);
+  return (
+    info.code === '42703' ||
+    info.code === 'PGRST204' ||
+    info.message.toLowerCase().includes('column')
+  );
+}
+
+async function lookupCustomerEmail(
+  supabase: NonNullable<ReturnType<typeof getSupabaseAdmin>>,
+  customerId: string
+): Promise<string | null> {
+  const { data } = await supabase
+    .from('profiles')
+    .select('email')
+    .eq('clerk_user_id', customerId)
+    .maybeSingle();
+  return typeof data?.email === 'string' && data.email.includes('@') ? data.email : null;
+}
 
 const VALID_QUOTE_MODES = new Set<string>(['Automatic', 'Per-Page', 'Owner Quote']);
 const VALID_ROLES = new Set<string>(['customer', 'staff', 'owner']);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+// Lightweight per-IP rate limiter for public Contact Support submissions (8 req / 10 min)
+const contactRateMap = new Map<string, number[]>();
+const CONTACT_RATE_WINDOW_MS = 10 * 60 * 1000;
+const CONTACT_RATE_MAX = 8;
+
+// Fallback in-memory read tracking when 002_support_and_notifications.sql has not been applied yet
+const fallbackReadEscalationIds = new Set<string>();
+
+// Brand logo storage paths & in-memory cache (zero SQL migration required)
+const BRAND_LOGO_STORAGE_PATH = 'branding/logo-current';
+const BRAND_LOGO_META_PATH = 'branding/logo-meta.json';
+const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
+const ALLOWED_LOGO_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+interface BrandLogoCache {
+  checkedAt: number;
+  hasLogo: boolean;
+  buffer: Buffer | null;
+  mimeType: string | null;
+  updatedAt: string | null;
+  fileName: string | null;
+}
+
+let brandLogoCache: BrandLogoCache | null = null;
+const BRAND_LOGO_CACHE_TTL_MS = 60_000;
+
+function detectImageMimeFromMagicBytes(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+async function loadBrandLogoFromStorage(): Promise<BrandLogoCache> {
+  const now = Date.now();
+  if (brandLogoCache && now - brandLogoCache.checkedAt < BRAND_LOGO_CACHE_TTL_MS) {
+    return brandLogoCache;
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    brandLogoCache = {
+      checkedAt: now,
+      hasLogo: false,
+      buffer: null,
+      mimeType: null,
+      updatedAt: null,
+      fileName: null,
+    };
+    return brandLogoCache;
+  }
+
+  try {
+    const { data: metaBlob, error: metaErr } = await supabase.storage
+      .from(ORDER_DOCUMENTS_BUCKET)
+      .download(BRAND_LOGO_META_PATH);
+
+    if (metaErr || !metaBlob) {
+      brandLogoCache = {
+        checkedAt: now,
+        hasLogo: false,
+        buffer: null,
+        mimeType: null,
+        updatedAt: null,
+        fileName: null,
+      };
+      return brandLogoCache;
+    }
+
+    const metaText = await metaBlob.text();
+    const meta = JSON.parse(metaText) as {
+      mimeType?: string;
+      updatedAt?: string;
+      fileName?: string;
+    };
+
+    const { data: imgBlob, error: imgErr } = await supabase.storage
+      .from(ORDER_DOCUMENTS_BUCKET)
+      .download(BRAND_LOGO_STORAGE_PATH);
+
+    if (imgErr || !imgBlob) {
+      brandLogoCache = {
+        checkedAt: now,
+        hasLogo: false,
+        buffer: null,
+        mimeType: null,
+        updatedAt: null,
+        fileName: null,
+      };
+      return brandLogoCache;
+    }
+
+    const arrayBuf = await imgBlob.arrayBuffer();
+    const buffer = Buffer.from(arrayBuf);
+    const detectedMime = detectImageMimeFromMagicBytes(buffer);
+    const mimeType =
+      detectedMime && ALLOWED_LOGO_MIMES.has(detectedMime)
+        ? detectedMime
+        : meta.mimeType && ALLOWED_LOGO_MIMES.has(meta.mimeType)
+        ? meta.mimeType
+        : 'image/png';
+
+    brandLogoCache = {
+      checkedAt: now,
+      hasLogo: buffer.length > 0,
+      buffer,
+      mimeType,
+      updatedAt: meta.updatedAt || new Date().toISOString(),
+      fileName: meta.fileName || 'ohis-logo.png',
+    };
+    return brandLogoCache;
+  } catch {
+    brandLogoCache = {
+      checkedAt: now,
+      hasLogo: false,
+      buffer: null,
+      mimeType: null,
+      updatedAt: null,
+      fileName: null,
+    };
+    return brandLogoCache;
+  }
+}
+
+function isContactRateLimited(ipKey: string): boolean {
+  const now = Date.now();
+  const recent = (contactRateMap.get(ipKey) ?? []).filter((ts) => now - ts < CONTACT_RATE_WINDOW_MS);
+  if (recent.length >= CONTACT_RATE_MAX) {
+    contactRateMap.set(ipKey, recent);
+    return true;
+  }
+  recent.push(now);
+  contactRateMap.set(ipKey, recent);
+  if (contactRateMap.size > 500) {
+    for (const [k, list] of contactRateMap.entries()) {
+      if (list.every((ts) => now - ts >= CONTACT_RATE_WINDOW_MS)) {
+        contactRateMap.delete(k);
+      }
+    }
+  }
+  return false;
+}
+
+function encodeFallbackSummary(meta: {
+  ticketRef: string;
+  email: string;
+  phone?: string;
+  urgency: 'Normal' | 'Urgent';
+  message: string;
+  ohisSummary?: string;
+}): string {
+  const parts = [`Ticket: ${meta.ticketRef}`, `Email: ${meta.email}`];
+  if (meta.phone) parts.push(`Phone: ${meta.phone}`);
+  parts.push(`Urgency: ${meta.urgency}`);
+  let body = `[${parts.join(' | ')}]\n${meta.message}`;
+  if (meta.ohisSummary) {
+    body += `\n\nOHIS Chat Context: ${meta.ohisSummary}`;
+  }
+  return body;
+}
+
+function mapEscalationRow(esc: Record<string, unknown>) {
+  const rawSummary = String(esc.summary ?? '');
+  let cleanSummary = rawSummary;
+  let ticketRef = typeof esc.ticket_ref === 'string' && esc.ticket_ref ? esc.ticket_ref : undefined;
+  let contactEmail =
+    typeof esc.contact_email === 'string' && esc.contact_email ? esc.contact_email : undefined;
+  let contactPhone =
+    typeof esc.contact_phone === 'string' && esc.contact_phone ? esc.contact_phone : undefined;
+  let urgency: 'Normal' | 'Urgent' = esc.urgency === 'Urgent' ? 'Urgent' : 'Normal';
+  let ohisSummary =
+    typeof esc.ohis_summary === 'string' && esc.ohis_summary ? esc.ohis_summary : undefined;
+
+  // Parse fallback header block if extended columns were not populated
+  const headerMatch = rawSummary.match(/^\[([^\]]+)\]\n([\s\S]*)$/);
+  if (headerMatch) {
+    const metaTokens = headerMatch[1].split('|').map((t) => t.trim());
+    for (const token of metaTokens) {
+      if (token.startsWith('Ticket:') && !ticketRef) ticketRef = token.slice(7).trim();
+      if (token.startsWith('Email:') && !contactEmail) contactEmail = token.slice(6).trim();
+      if (token.startsWith('Phone:') && !contactPhone) contactPhone = token.slice(6).trim();
+      if (token.startsWith('Urgency:') && token.slice(8).trim() === 'Urgent') urgency = 'Urgent';
+    }
+    cleanSummary = headerMatch[2].trim();
+    const ctxSplit = cleanSummary.split('\n\nOHIS Chat Context:');
+    if (ctxSplit.length === 2) {
+      cleanSummary = ctxSplit[0].trim();
+      if (!ohisSummary) ohisSummary = ctxSplit[1].trim();
+    }
+  }
+
+  const id = String(esc.id);
+  const status = String(esc.status ?? 'Open');
+  const dbRead = typeof esc.admin_read === 'boolean' ? esc.admin_read : false;
+  const adminRead = dbRead || status === 'Resolved' || fallbackReadEscalationIds.has(id);
+
+  return {
+    id,
+    customerId: esc.customer_id ? String(esc.customer_id) : undefined,
+    customerName: String(esc.customer_name ?? 'Visitor'),
+    contactEmail,
+    contactPhone,
+    ticketRef,
+    urgency,
+    topic: String(esc.topic ?? 'Support Request'),
+    summary: cleanSummary,
+    ohisSummary,
+    status,
+    adminRead,
+    threadId: esc.thread_id ? String(esc.thread_id) : undefined,
+    createdAt: formatTimestampLabel(typeof esc.created_at === 'string' ? esc.created_at : null),
+  };
+}
 
 function sanitizeStringArray(raw: unknown, maxItems = 12, maxLen = 220): string[] {
   if (!Array.isArray(raw)) return [];
@@ -134,14 +412,24 @@ export function createApiRouter(): Router {
   const router = Router();
 
   // Public runtime configuration status (ONLY public publishable key, zero secrets)
-  router.get('/config/status', (_req, res) => {
+  router.get('/config/status', async (_req, res) => {
     const clerkConfigured = isClerkConfigured();
     const supabaseConfigured = isSupabaseConfigured();
+    const groqConfigured = isGroqConfigured();
+    const groqKeyCount = getGroqKeyCount();
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const paystackConfigured = isPaystackConfigured();
+    const emailConfigured = isEmailConfigured();
+    const clerkHealth = clerkConfigured ? await checkClerkHealth() : { valid: false, issue: 'missing_keys' as const };
     res.json({
       clerkConfigured,
+      clerkHealth,
       supabaseConfigured,
+      groqConfigured,
+      groqKeyCount,
       geminiConfigured,
+      paystackConfigured,
+      emailConfigured,
       clerkPublishableKey: clerkConfigured ? getClerkPublishableKey() : '',
     });
   });
@@ -301,42 +589,80 @@ export function createApiRouter(): Router {
       if (lineItemsRes.error) throw lineItemsRes.error;
       if (messagesRes.error) throw messagesRes.error;
 
-      const orders = orderRows.map((o) => ({
-        id: String(o.id),
-        customerId: String(o.customer_id),
-        customerName: String(o.customer_name),
-        serviceId: String(o.service_id),
-        serviceTitle: String(o.service_title),
-        amount: o.amount === null ? null : Number(o.amount),
-        paidAmount: Number(o.paid_amount ?? 0),
-        stageIndex: Number(o.stage_index ?? 1),
-        statusLabel: String(o.status_label),
-        expectedDelivery: String(o.expected_delivery),
-        paystackRef: o.paystack_ref ? String(o.paystack_ref) : undefined,
-        notes: String(o.notes ?? ''),
-        speed: (o.speed === 'Express' ? 'Express' : 'Standard') as 'Standard' | 'Express',
-        addonsSelected: Array.isArray(o.addons_selected) ? o.addons_selected : [],
-        createdAt: formatTimestampLabel(o.created_at),
-        files: (filesRes.data ?? [])
-          .filter((f) => f.order_id === o.id)
-          .map((f) => ({
-            id: String(f.id),
-            name: String(f.name),
-            sizeLabel: String(f.size_label),
-            uploadedAt: formatTimestampLabel(f.created_at),
-            uploadedBy: (f.uploaded_by === 'admin' ? 'admin' : 'customer') as 'customer' | 'admin',
-            kind: (f.kind === 'deliverable' ? 'deliverable' : 'input') as 'input' | 'deliverable',
-            storagePath: String(f.storage_path),
-          })),
-        timeline: (timelineRes.data ?? [])
-          .filter((e) => e.order_id === o.id)
-          .map((e) => ({
-            stage: Number(e.stage),
-            title: String(e.title),
-            detail: String(e.detail),
-            timestamp: formatTimestampLabel(e.created_at),
-          })),
-      }));
+      const orders = orderRows.map((o) => {
+        const stageIndex = Number(o.stage_index ?? 1);
+        const statusLabel = String(o.status_label);
+        const derivedCustomerAction =
+          typeof o.action_required_by === 'string'
+            ? (o.action_required_by as 'none' | 'customer' | 'admin')
+            : statusLabel === 'Declined'
+            ? 'none'
+            : stageIndex === 3 || stageIndex === 4 || stageIndex === 7
+            ? 'customer'
+            : stageIndex === 1 || stageIndex === 2 || stageIndex === 8
+            ? 'admin'
+            : 'none';
+
+        return {
+          id: String(o.id),
+          customerId: String(o.customer_id),
+          customerName: String(o.customer_name),
+          serviceId: String(o.service_id),
+          serviceTitle: String(o.service_title),
+          amount: o.amount === null ? null : Number(o.amount),
+          paidAmount: Number(o.paid_amount ?? 0),
+          stageIndex,
+          statusLabel,
+          expectedDelivery: String(o.expected_delivery),
+          paystackRef: o.paystack_ref ? String(o.paystack_ref) : undefined,
+          notes: String(o.notes ?? ''),
+          speed: (o.speed === 'Express' ? 'Express' : 'Standard') as 'Standard' | 'Express',
+          pageCount: typeof o.page_count === 'number' ? o.page_count : 1,
+          complexityTier: (o.complexity_tier === 'Complex' ? 'Complex' : 'Standard') as
+            | 'Standard'
+            | 'Complex',
+          actionRequiredBy: derivedCustomerAction,
+          actionRequiredNote:
+            typeof o.action_required_note === 'string' && o.action_required_note
+              ? o.action_required_note
+              : undefined,
+          declineReason:
+            typeof o.decline_reason === 'string' && o.decline_reason
+              ? o.decline_reason
+              : undefined,
+          revisionsUsed: typeof o.revisions_used === 'number' ? o.revisions_used : 0,
+          includedRevisions: typeof o.included_revisions === 'number' ? o.included_revisions : 2,
+          revisionPolicy:
+            typeof o.revision_policy === 'string' && o.revision_policy
+              ? o.revision_policy
+              : 'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
+          quotationModeSnapshot:
+            typeof o.quotation_mode_snapshot === 'string'
+              ? o.quotation_mode_snapshot
+              : undefined,
+          addonsSelected: Array.isArray(o.addons_selected) ? o.addons_selected : [],
+          createdAt: formatTimestampLabel(o.created_at),
+          files: (filesRes.data ?? [])
+            .filter((f) => f.order_id === o.id)
+            .map((f) => ({
+              id: String(f.id),
+              name: String(f.name),
+              sizeLabel: String(f.size_label),
+              uploadedAt: formatTimestampLabel(f.created_at),
+              uploadedBy: (f.uploaded_by === 'admin' ? 'admin' : 'customer') as 'customer' | 'admin',
+              kind: (f.kind === 'deliverable' ? 'deliverable' : 'input') as 'input' | 'deliverable',
+              storagePath: String(f.storage_path),
+            })),
+          timeline: (timelineRes.data ?? [])
+            .filter((e) => e.order_id === o.id)
+            .map((e) => ({
+              stage: Number(e.stage),
+              title: String(e.title),
+              detail: String(e.detail),
+              timestamp: formatTimestampLabel(e.created_at),
+            })),
+        };
+      });
 
       const quotations = quoteRows.map((q) => ({
         id: String(q.id),
@@ -362,9 +688,15 @@ export function createApiRouter(): Router {
       const receipts = (paymentsRes.data ?? []).map((p) => ({
         ref: String(p.ref),
         orderId: String(p.order_id),
+        customerId: p.customer_id ? String(p.customer_id) : undefined,
         quoteId: p.quotation_id ? String(p.quotation_id) : undefined,
         serviceTitle: String(p.service_title),
         method: String(p.method),
+        provider: p.provider === 'paystack' ? ('paystack' as const) : ('manual' as const),
+        paymentType:
+          p.payment_type === 'deposit' || p.payment_type === 'balance'
+            ? (p.payment_type as 'deposit' | 'balance')
+            : ('full' as const),
         amount: Number(p.amount),
         status: 'Confirmed' as const,
         date: formatTimestampLabel(p.created_at),
@@ -373,6 +705,7 @@ export function createApiRouter(): Router {
       const threads = threadRows.map((t) => ({
         id: String(t.id),
         orderId: t.order_id ? String(t.order_id) : undefined,
+        customerId: t.customer_id ? String(t.customer_id) : undefined,
         eyebrow: String(t.eyebrow),
         title: String(t.title),
         subtitle: String(t.subtitle),
@@ -392,15 +725,9 @@ export function createApiRouter(): Router {
           })),
       }));
 
-      const escalations = (escalationsRes.data ?? []).map((esc) => ({
-        id: String(esc.id),
-        customerName: String(esc.customer_name),
-        topic: String(esc.topic),
-        summary: String(esc.summary),
-        status: String(esc.status),
-        threadId: esc.thread_id ? String(esc.thread_id) : undefined,
-        createdAt: formatTimestampLabel(esc.created_at),
-      }));
+      const escalations = (escalationsRes.data ?? []).map((esc) =>
+        mapEscalationRow(esc as Record<string, unknown>)
+      );
 
       let customers: {
         clerkUserId: string;
@@ -504,14 +831,20 @@ export function createApiRouter(): Router {
     }
   });
 
-  // Submit a new live service request (server calculates authoritative price from Supabase)
+  // Submit a new live service request (server calculates authoritative 3-mode quote from Supabase rules)
   router.post('/orders', requireAuth, async (req: AuthedRequest, res) => {
     const supabase = requireSupabase(res);
     if (!supabase) return;
 
     const profile = req.authProfile!;
     const serviceId = typeof req.body?.serviceId === 'string' ? req.body.serviceId.trim() : '';
-    const speed = req.body?.speed === 'Express' ? 'Express' : 'Standard';
+    const speed: 'Standard' | 'Express' = req.body?.speed === 'Express' ? 'Express' : 'Standard';
+    const complexity: 'Standard' | 'Complex' =
+      req.body?.complexity === 'Complex' ? 'Complex' : 'Standard';
+    const pageCountRaw = Number(req.body?.pageCount ?? 1);
+    const pageCount = Number.isFinite(pageCountRaw)
+      ? Math.max(1, Math.min(500, Math.round(pageCountRaw)))
+      : 1;
     const rawAddonIds = Array.isArray(req.body?.addonIds) ? req.body.addonIds : [];
     const addonIds = rawAddonIds.filter((id: unknown): id is string => typeof id === 'string');
     const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
@@ -546,12 +879,50 @@ export function createApiRouter(): Router {
       if (addonErr) throw addonErr;
 
       const selectedAddons = (serviceAddons ?? []).filter((a) => addonIds.includes(String(a.id)));
-      const basePrice = Number(service.base_price);
-      const expressCost = speed === 'Express' ? Number(service.express_fee) : 0;
-      const addonsCost = selectedAddons.reduce((sum, a) => sum + Number(a.price), 0);
-      const total = basePrice + expressCost + addonsCost;
+      const includedRevisions =
+        typeof service.included_revisions === 'number' ? service.included_revisions : 2;
+      const revisionPolicy =
+        typeof service.revision_policy === 'string' && service.revision_policy.trim()
+          ? service.revision_policy.trim()
+          : `Includes up to ${includedRevisions} rounds of reasonable adjustments aligned to your original brief.`;
 
-      const isAutoQuote = service.quote_mode === 'Automatic';
+      const quoteCalc = calculateAuthoritativeQuote({
+        service: {
+          name: String(service.name),
+          quoteMode: String(service.quote_mode),
+          basePrice: Number(service.base_price),
+          expressFee: Number(service.express_fee),
+          expressLabel: String(service.express_label),
+          perPagePrice:
+            typeof service.per_page_price === 'number'
+              ? service.per_page_price
+              : service.quote_mode === 'Per-Page'
+              ? 150
+              : 0,
+          complexSurcharge:
+            typeof service.complex_surcharge === 'number' ? service.complex_surcharge : 2000,
+          approvalRequired:
+            typeof service.approval_required === 'boolean' ? service.approval_required : false,
+          allowDeposit:
+            typeof service.allow_deposit === 'boolean'
+              ? service.allow_deposit
+              : Number(service.base_price) >= 10000,
+          depositPercent:
+            typeof service.deposit_percent === 'number' ? service.deposit_percent : 50,
+          includedRevisions,
+          revisionPolicy,
+        },
+        speed,
+        complexity,
+        pageCount,
+        selectedAddons: selectedAddons.map((a) => ({
+          label: String(a.label),
+          price: Number(a.price),
+        })),
+      });
+
+      const isAutoQuote = quoteCalc.isInstantQuote;
+      const total = quoteCalc.total;
       const orderId = generateReferenceId('OHIS');
       const quoteId = generateReferenceId('QT');
       const threadId = `thread-${orderId}`;
@@ -561,7 +932,7 @@ export function createApiRouter(): Router {
           ? 'Within 6–12 hours after payment'
           : `${service.turnaround} after payment`;
 
-      const { error: orderErr } = await supabase.from('orders').insert({
+      const baseOrderRow = {
         id: orderId,
         customer_id: profile.clerkUserId,
         customer_name: profile.fullName,
@@ -569,39 +940,71 @@ export function createApiRouter(): Router {
         service_title: service.name,
         amount: isAutoQuote ? total : null,
         paid_amount: 0,
-        stage_index: isAutoQuote ? 3 : 2,
+        stage_index: isAutoQuote ? 4 : 2,
         status_label: isAutoQuote ? 'Awaiting Payment' : 'Under Review',
         expected_delivery: isAutoQuote ? expectedDelivery : 'Pending owner quote',
         notes,
         speed,
         addons_selected: selectedAddons.map((a) => a.label),
-      });
-      if (orderErr) throw orderErr;
+      };
+
+      const extendedOrderRow = {
+        ...baseOrderRow,
+        page_count: pageCount,
+        complexity_tier: complexity,
+        action_required_by: isAutoQuote ? 'customer' : 'admin',
+        action_required_note: isAutoQuote
+          ? `Automatic quotation ${quoteId} (₦${total.toLocaleString('en-NG')}) is ready for payment.`
+          : null,
+        included_revisions: includedRevisions,
+        revision_policy: revisionPolicy,
+        quotation_mode_snapshot: quoteCalc.proposalMode,
+      };
+
+      const { error: orderErr } = await supabase.from('orders').insert(extendedOrderRow);
+      if (orderErr) {
+        if (isMissingColumnError(orderErr)) {
+          const { error: baseErr } = await supabase.from('orders').insert(baseOrderRow);
+          if (baseErr) throw baseErr;
+        } else {
+          throw orderErr;
+        }
+      }
 
       const timelineRows = [
         {
           order_id: orderId,
           stage: 1,
           title: 'Request Received',
-          detail: 'Service request submitted securely through your OHIS Cyber Space account.',
+          detail: `Service request submitted (${complexity} scope${pageCount > 1 ? `, ${pageCount} pages` : ''}).`,
         },
         {
           order_id: orderId,
           stage: 2,
           title: 'Under Review',
           detail: isAutoQuote
-            ? 'Standard scope verified automatically against OHIS Cyber Space pricing.'
-            : 'Queued for OHIS Cyber Space owner review before formal quotation.',
+            ? 'Standard scope verified automatically against OHIS Cyber Space pricing rules.'
+            : quoteCalc.requiresOwnerReview
+            ? `Estimated at ₦${total.toLocaleString('en-NG')} — queued for OHIS Cyber Space owner approval before payment opens.`
+            : 'Queued for OHIS Cyber Space owner assessment and custom quotation.',
         },
       ];
 
       if (isAutoQuote) {
-        timelineRows.push({
-          order_id: orderId,
-          stage: 3,
-          title: 'Quotation Issued',
-          detail: `₦${total.toLocaleString('en-NG')} automatic quotation (${quoteId}).`,
-        });
+        timelineRows.push(
+          {
+            order_id: orderId,
+            stage: 3,
+            title: 'Quotation Issued',
+            detail: `₦${total.toLocaleString('en-NG')} automatic quotation (${quoteId}).`,
+          },
+          {
+            order_id: orderId,
+            stage: 4,
+            title: 'Awaiting Payment',
+            detail: `Ready for secure Paystack checkout (${quoteId}).`,
+          }
+        );
 
         const { error: quoteErr } = await supabase.from('quotations').insert({
           id: quoteId,
@@ -616,25 +1019,12 @@ export function createApiRouter(): Router {
         });
         if (quoteErr) throw quoteErr;
 
-        const lineItems = [
-          { quotation_id: quoteId, label: service.name, amount: basePrice, sort_order: 0 },
-          ...selectedAddons.map((a, idx) => ({
-            quotation_id: quoteId,
-            label: a.label,
-            amount: Number(a.price),
-            sort_order: idx + 1,
-          })),
-          ...(speed === 'Express'
-            ? [
-                {
-                  quotation_id: quoteId,
-                  label: service.express_label,
-                  amount: expressCost,
-                  sort_order: selectedAddons.length + 1,
-                },
-              ]
-            : []),
-        ];
+        const lineItems = quoteCalc.lineItems.map((item, idx) => ({
+          quotation_id: quoteId,
+          label: item.label,
+          amount: item.amount,
+          sort_order: idx,
+        }));
 
         const { error: lineErr } = await supabase.from('quotation_line_items').insert(lineItems);
         if (lineErr) throw lineErr;
@@ -661,14 +1051,53 @@ export function createApiRouter(): Router {
         sender: 'assistant',
         sender_label: 'OHIS',
         body: isAutoQuote
-          ? `Hello ${profile.fullName}! We received your request ${orderId} for ${service.name}. Your automatic quotation ${quoteId} (₦${total.toLocaleString('en-NG')}) is ready for review in your Quotations tab.`
-          : `Hello ${profile.fullName}! We received your request ${orderId} for ${service.name}. Because this service requires scope review, the OHIS Cyber Space owner will check your brief and uploaded files and issue your formal quotation shortly.`,
+          ? `Hello ${profile.fullName}! We received your request ${orderId} for ${service.name}. Your automatic quotation ${quoteId} (₦${total.toLocaleString('en-NG')}) is ready for checkout in your Quotations tab.`
+          : quoteCalc.requiresOwnerReview
+          ? `Hello ${profile.fullName}! We received your request ${orderId} for ${service.name} (provisional rule estimate ₦${total.toLocaleString('en-NG')}). Our OHIS Cyber Space owner will verify your scope and confirm your quotation shortly.`
+          : `Hello ${profile.fullName}! We received your custom request ${orderId} for ${service.name}. The OHIS Cyber Space owner will assess your requirements and send a tailored quotation shortly.`,
+      });
+
+      // Fire non-blocking email alerts (active when RESEND_API_KEY is configured)
+      void sendTransactionalEmail({
+        to: profile.email,
+        subject: isAutoQuote
+          ? `Quotation Ready (${orderId}) — OHIS Cyber Space`
+          : `Request Received (${orderId}) — OHIS Cyber Space`,
+        heading: isAutoQuote
+          ? `Your quotation for ${service.name} is ready`
+          : `We received your request for ${service.name}`,
+        intro: isAutoQuote
+          ? `Hello ${profile.fullName}, your request ${orderId} has been priced automatically using OHIS Cyber Space approved rates.`
+          : `Hello ${profile.fullName}, thank you for submitting request ${orderId}. Our team is reviewing your details and will issue a confirmed quotation shortly.`,
+        details: [
+          { label: 'Order Reference', value: orderId },
+          { label: 'Service', value: String(service.name) },
+          { label: 'Quotation Type', value: quoteCalc.proposalMode },
+          ...(isAutoQuote
+            ? [{ label: 'Total Amount', value: `₦${total.toLocaleString('en-NG')}` }]
+            : []),
+        ],
+      });
+
+      void sendTransactionalEmail({
+        to: getOwnerNotificationEmails(),
+        subject: `[New Request] ${orderId} · ${service.name}`,
+        heading: `New ${quoteCalc.proposalMode} Request`,
+        intro: `${profile.fullName} (${profile.email}) submitted a new request for ${service.name}.`,
+        details: [
+          { label: 'Order ID', value: orderId },
+          { label: 'Customer', value: `${profile.fullName} (${profile.email})` },
+          { label: 'Mode', value: quoteCalc.proposalMode },
+          { label: 'Estimate / Total', value: `₦${total.toLocaleString('en-NG')}` },
+        ],
+        actionNote: notes.slice(0, 320),
       });
 
       res.status(201).json({
         orderId,
         quoteId: isAutoQuote ? quoteId : null,
         isAutoQuote,
+        proposalMode: quoteCalc.proposalMode,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Order creation failed';
@@ -875,16 +1304,27 @@ export function createApiRouter(): Router {
     if (!order) return;
 
     try {
+      const baseUpdate = {
+        stage_index: 10,
+        status_label: 'Completed',
+        expected_delivery: 'Delivered',
+        updated_at: new Date().toISOString(),
+      };
       const { error: updErr } = await supabase
         .from('orders')
-        .update({
-          stage_index: 10,
-          status_label: 'Completed',
-          expected_delivery: 'Delivered',
-          updated_at: new Date().toISOString(),
-        })
+        .update({ ...baseUpdate, action_required_by: 'none', action_required_note: null })
         .eq('id', order.id);
-      if (updErr) throw updErr;
+      if (updErr) {
+        if (isMissingColumnError(updErr)) {
+          const { error: fallbackErr } = await supabase
+            .from('orders')
+            .update(baseUpdate)
+            .eq('id', order.id);
+          if (fallbackErr) throw fallbackErr;
+        } else {
+          throw updErr;
+        }
+      }
 
       await supabase.from('order_timeline_events').insert([
         {
@@ -897,7 +1337,7 @@ export function createApiRouter(): Router {
           order_id: order.id,
           stage: 10,
           title: 'Completed',
-          detail: 'Customer confirmed delivery.',
+          detail: 'Customer confirmed delivery as satisfactory.',
         },
       ]);
 
@@ -922,15 +1362,39 @@ export function createApiRouter(): Router {
         : 'Requested adjustments to deliverable.';
 
     try {
+      const { data: fullOrder } = await supabase
+        .from('orders')
+        .select('revisions_used')
+        .eq('id', order.id)
+        .maybeSingle();
+      const nextRevisions =
+        typeof fullOrder?.revisions_used === 'number' ? fullOrder.revisions_used + 1 : 1;
+
+      const baseUpdate = {
+        stage_index: 8,
+        status_label: 'Revision Requested',
+        updated_at: new Date().toISOString(),
+      };
       const { error: updErr } = await supabase
         .from('orders')
         .update({
-          stage_index: 8,
-          status_label: 'Revision Requested',
-          updated_at: new Date().toISOString(),
+          ...baseUpdate,
+          revisions_used: nextRevisions,
+          action_required_by: 'admin',
+          action_required_note: `Customer requested revision #${nextRevisions}: ${note.slice(0, 200)}`,
         })
         .eq('id', order.id);
-      if (updErr) throw updErr;
+      if (updErr) {
+        if (isMissingColumnError(updErr)) {
+          const { error: fallbackErr } = await supabase
+            .from('orders')
+            .update(baseUpdate)
+            .eq('id', order.id);
+          if (fallbackErr) throw fallbackErr;
+        } else {
+          throw updErr;
+        }
+      }
 
       await supabase.from('order_timeline_events').insert({
         order_id: order.id,
@@ -939,10 +1403,578 @@ export function createApiRouter(): Router {
         detail: note,
       });
 
+      const threadId = `thread-${order.id}`;
+      const { data: existingThread } = await supabase
+        .from('message_threads')
+        .select('id')
+        .eq('id', threadId)
+        .maybeSingle();
+      if (existingThread) {
+        await supabase.from('messages').insert({
+          thread_id: threadId,
+          sender: 'customer',
+          sender_label: order.customer_name,
+          body: `[Revision Requested] ${note}`,
+        });
+      }
+
+      void sendTransactionalEmail({
+        to: getOwnerNotificationEmails(),
+        subject: `[Revision Requested] ${order.id} · ${order.service_title}`,
+        heading: `Revision requested on ${order.id}`,
+        intro: `${order.customer_name} requested a revision on ${order.service_title}.`,
+        actionNote: note,
+      });
+
       res.json({ ok: true });
     } catch (err) {
       console.error('[request-revision Error]', err);
       res.status(500).json({ error: 'Could not submit revision request.' });
+    }
+  });
+
+  // Customer responds to an owner "Request Additional Information" prompt
+  router.post('/orders/:orderId/respond-info', requireAuth, async (req: AuthedRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const order = await assertOrderAccess(req.params.orderId, req, res);
+    if (!order) return;
+
+    const responseText =
+      typeof req.body?.response === 'string' ? req.body.response.trim().slice(0, 2000) : '';
+    if (responseText.length < 2) {
+      res.status(400).json({ error: 'Please provide the requested details before submitting.' });
+      return;
+    }
+
+    try {
+      const { error: updErr } = await supabase
+        .from('orders')
+        .update({
+          action_required_by: 'admin',
+          action_required_note: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', order.id);
+
+      if (updErr && !isMissingColumnError(updErr)) throw updErr;
+
+      await supabase.from('order_timeline_events').insert({
+        order_id: order.id,
+        stage: Math.max(1, Math.min(10, order.stage_index)),
+        title: 'Additional Information Provided',
+        detail: responseText.slice(0, 320),
+      });
+
+      const threadId = `thread-${order.id}`;
+      const { data: existingThread } = await supabase
+        .from('message_threads')
+        .select('id')
+        .eq('id', threadId)
+        .maybeSingle();
+      if (existingThread) {
+        await supabase.from('messages').insert({
+          thread_id: threadId,
+          sender: 'customer',
+          sender_label: order.customer_name,
+          body: `[Additional Information Provided] ${responseText}`,
+        });
+        await supabase
+          .from('message_threads')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', threadId);
+      }
+
+      void sendTransactionalEmail({
+        to: getOwnerNotificationEmails(),
+        subject: `[Info Received] ${order.id} · ${order.service_title}`,
+        heading: `Customer provided requested info for ${order.id}`,
+        intro: `${order.customer_name} replied to your request for additional information.`,
+        actionNote: responseText.slice(0, 400),
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('[respond-info Error]', err);
+      res.status(500).json({ error: 'Could not submit your response.' });
+    }
+  });
+
+  // ==========================================================================
+  // ONLINE PAYMENT SYSTEM — PAYSTACK CHECKOUT & SERVER VERIFICATION (Section 9)
+  // ==========================================================================
+  router.post('/payments/paystack/initialize', requireAuth, async (req: AuthedRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId.trim() : '';
+    const quoteId = typeof req.body?.quoteId === 'string' ? req.body.quoteId.trim() : undefined;
+    const paymentType: 'full' | 'deposit' | 'balance' =
+      req.body?.paymentType === 'deposit'
+        ? 'deposit'
+        : req.body?.paymentType === 'balance'
+        ? 'balance'
+        : 'full';
+    const method =
+      req.body?.method === 'Bank Transfer' || req.body?.method === 'USSD'
+        ? req.body.method
+        : 'Paystack Card';
+
+    if (!orderId) {
+      res.status(400).json({ error: 'Order ID is required to start checkout.' });
+      return;
+    }
+
+    const access = await assertOrderAccess(orderId, req, res);
+    if (!access) return;
+
+    try {
+      const { data: order, error: ordErr } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .single();
+      if (ordErr || !order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+
+      if (order.amount === null || Number(order.amount) <= 0) {
+        res.status(400).json({ error: 'This order does not have a confirmed quotation amount yet.' });
+        return;
+      }
+
+      const totalAmount = Number(order.amount);
+      const alreadyPaid = Number(order.paid_amount ?? 0);
+      const remaining = Math.max(0, totalAmount - alreadyPaid);
+      if (remaining <= 0) {
+        res.status(400).json({ error: 'This order is already paid in full.' });
+        return;
+      }
+
+      let authoritativeAmount = remaining;
+      let resolvedType: 'full' | 'deposit' | 'balance' = alreadyPaid > 0 ? 'balance' : 'full';
+
+      if (paymentType === 'deposit' && alreadyPaid === 0) {
+        const { data: svc } = await supabase
+          .from('services')
+          .select('allow_deposit, deposit_percent, base_price')
+          .eq('id', order.service_id)
+          .maybeSingle();
+        const allowDeposit =
+          typeof svc?.allow_deposit === 'boolean'
+            ? svc.allow_deposit
+            : Number(svc?.base_price ?? 0) >= 10000;
+        if (allowDeposit) {
+          const pct = Math.max(10, Math.min(90, Number(svc?.deposit_percent ?? 50)));
+          authoritativeAmount = Math.max(100, Math.round((totalAmount * pct) / 100));
+          resolvedType = 'deposit';
+        }
+      }
+
+      const reference = `PSK-${Date.now().toString().slice(-6)}${crypto.randomInt(100, 999)}`;
+      const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim();
+
+      if (!isPaystackConfigured() || !paystackKey) {
+        res.json({
+          mode: 'simulated',
+          reference,
+          amount: authoritativeAmount,
+          paymentType: resolvedType,
+          method,
+        });
+        return;
+      }
+
+      const appBaseUrl =
+        process.env.APP_URL?.trim().replace(/\/+$/, '') ||
+        `${req.protocol}://${req.get('host')}`;
+      const callbackUrl = `${appBaseUrl}/#/payments?paystack_ref=${encodeURIComponent(
+        reference
+      )}&order_id=${encodeURIComponent(orderId)}`;
+
+      const initRes = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${paystackKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: req.authProfile!.email,
+          amount: Math.round(authoritativeAmount * 100), // kobo
+          reference,
+          callback_url: callbackUrl,
+          metadata: {
+            order_id: orderId,
+            quote_id: quoteId ?? null,
+            payment_type: resolvedType,
+            customer_id: req.authProfile!.clerkUserId,
+          },
+        }),
+      });
+
+      const initData = (await initRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+        data?: { authorization_url?: string; access_code?: string; reference?: string };
+      };
+
+      const authUrl = initData?.data?.authorization_url ?? '';
+      const validPaystackUrl =
+        authUrl.startsWith('https://checkout.paystack.com/') ||
+        authUrl.startsWith('https://paystack.com/');
+
+      if (!initRes.ok || !initData.status || !validPaystackUrl) {
+        console.error('[Paystack Init Error]', initData?.message || initRes.status);
+        res.status(502).json({
+          error:
+            initData?.message ||
+            'Could not initialize Paystack checkout right now. Please try again shortly.',
+        });
+        return;
+      }
+
+      res.json({
+        mode: 'live',
+        reference: initData.data?.reference || reference,
+        authorizationUrl: authUrl,
+        amount: authoritativeAmount,
+        paymentType: resolvedType,
+      });
+    } catch (err) {
+      console.error('[POST paystack/initialize Error]', err);
+      res.status(500).json({ error: 'Could not start online checkout.' });
+    }
+  });
+
+  router.post('/payments/paystack/verify', requireAuth, async (req: AuthedRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const orderId = typeof req.body?.orderId === 'string' ? req.body.orderId.trim() : '';
+    const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim().slice(0, 64) : '';
+    const quoteId = typeof req.body?.quoteId === 'string' ? req.body.quoteId.trim() : undefined;
+    const method: 'Paystack Card' | 'Bank Transfer' | 'USSD' =
+      req.body?.method === 'Bank Transfer' || req.body?.method === 'USSD'
+        ? req.body.method
+        : 'Paystack Card';
+    const requestedType: 'full' | 'deposit' | 'balance' =
+      req.body?.paymentType === 'deposit'
+        ? 'deposit'
+        : req.body?.paymentType === 'balance'
+        ? 'balance'
+        : 'full';
+
+    if (!orderId || !reference) {
+      res.status(400).json({ error: 'Order ID and payment reference are required.' });
+      return;
+    }
+
+    const access = await assertOrderAccess(orderId, req, res);
+    if (!access) return;
+
+    try {
+      // Idempotency guard: if this reference was already recorded, return existing receipt
+      const { data: existingPay } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('ref', reference)
+        .maybeSingle();
+      if (existingPay) {
+        res.json({
+          ok: true,
+          alreadyRecorded: true,
+          receipt: {
+            ref: String(existingPay.ref),
+            orderId: String(existingPay.order_id),
+            quoteId: existingPay.quotation_id ? String(existingPay.quotation_id) : undefined,
+            serviceTitle: String(existingPay.service_title),
+            method: String(existingPay.method),
+            provider: existingPay.provider === 'paystack' ? 'paystack' : 'manual',
+            paymentType: existingPay.payment_type || 'full',
+            amount: Number(existingPay.amount),
+            status: 'Confirmed',
+            date: formatTimestampLabel(existingPay.created_at),
+          },
+        });
+        return;
+      }
+
+      const { data: order, error: ordErr } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .single();
+      if (ordErr || !order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+
+      const totalAmount = Number(order.amount ?? 0);
+      const alreadyPaid = Number(order.paid_amount ?? 0);
+      const remaining = Math.max(0, totalAmount - alreadyPaid);
+      if (totalAmount <= 0 || remaining <= 0) {
+        res.status(400).json({ error: 'No outstanding balance remains on this order.' });
+        return;
+      }
+
+      let verifiedAmount = remaining;
+      let provider: 'paystack' | 'manual' = 'manual';
+      let paymentType: 'full' | 'deposit' | 'balance' = alreadyPaid > 0 ? 'balance' : 'full';
+      const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim();
+
+      if (isPaystackConfigured() && paystackKey) {
+        const verifyRes = await fetch(
+          `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${paystackKey}`,
+            },
+          }
+        );
+        const verifyData = (await verifyRes.json().catch(() => ({}))) as {
+          status?: boolean;
+          data?: { status?: string; amount?: number; channel?: string; metadata?: { payment_type?: string } };
+        };
+
+        if (!verifyRes.ok || !verifyData.status || verifyData.data?.status !== 'success') {
+          res.status(400).json({
+            error: 'Payment has not been confirmed by Paystack yet. Please complete checkout and try again.',
+          });
+          return;
+        }
+        verifiedAmount = Math.round(Number(verifyData.data.amount ?? 0) / 100);
+        if (verifiedAmount <= 0) {
+          res.status(400).json({ error: 'Verified Paystack amount is invalid.' });
+          return;
+        }
+        provider = 'paystack';
+        if (verifyData.data.metadata?.payment_type === 'deposit') paymentType = 'deposit';
+      } else if (requestedType === 'deposit' && alreadyPaid === 0) {
+        const { data: svc } = await supabase
+          .from('services')
+          .select('allow_deposit, deposit_percent, base_price')
+          .eq('id', order.service_id)
+          .maybeSingle();
+        const allowDeposit =
+          typeof svc?.allow_deposit === 'boolean'
+            ? svc.allow_deposit
+            : Number(svc?.base_price ?? 0) >= 10000;
+        if (allowDeposit) {
+          const pct = Math.max(10, Math.min(90, Number(svc?.deposit_percent ?? 50)));
+          verifiedAmount = Math.max(100, Math.round((totalAmount * pct) / 100));
+          paymentType = 'deposit';
+        }
+      }
+
+      const newPaidAmount = Math.min(totalAmount, alreadyPaid + verifiedAmount);
+      const isFullyPaid = newPaidAmount >= totalAmount;
+
+      const basePaymentRow = {
+        ref: reference,
+        order_id: order.id,
+        quotation_id: quoteId ?? null,
+        customer_id: order.customer_id,
+        service_title: order.service_title,
+        method,
+        amount: verifiedAmount,
+        status: 'Confirmed',
+      };
+
+      const { error: payErr } = await supabase.from('payments').insert({
+        ...basePaymentRow,
+        provider,
+        paystack_reference: provider === 'paystack' ? reference : null,
+        payment_type: paymentType,
+      });
+      if (payErr) {
+        if (isMissingColumnError(payErr)) {
+          const { error: fbPayErr } = await supabase.from('payments').insert(basePaymentRow);
+          if (fbPayErr) throw fbPayErr;
+        } else {
+          throw payErr;
+        }
+      }
+
+      // Mark matching quotation approved & paid
+      const quoteFilter = quoteId
+        ? supabase.from('quotations').update({ status: 'Approved & Paid' }).eq('id', quoteId)
+        : supabase.from('quotations').update({ status: 'Approved & Paid' }).eq('order_id', order.id);
+      await quoteFilter;
+
+      const nextStage = Math.max(Number(order.stage_index), 6);
+      const baseOrderUpdate = {
+        paid_amount: newPaidAmount,
+        paystack_ref: reference,
+        stage_index: nextStage,
+        status_label: nextStage === 6 ? 'Work in Progress' : String(order.status_label),
+        updated_at: new Date().toISOString(),
+      };
+      const { error: ordUpdErr } = await supabase
+        .from('orders')
+        .update({
+          ...baseOrderUpdate,
+          action_required_by: 'admin',
+          action_required_note: isFullyPaid
+            ? null
+            : `Deposit paid; balance of ₦${(totalAmount - newPaidAmount).toLocaleString('en-NG')} remaining.`,
+        })
+        .eq('id', order.id);
+      if (ordUpdErr && isMissingColumnError(ordUpdErr)) {
+        await supabase.from('orders').update(baseOrderUpdate).eq('id', order.id);
+      }
+
+      await supabase.from('order_timeline_events').insert([
+        {
+          order_id: order.id,
+          stage: 5,
+          title: 'Payment Confirmed',
+          detail: `${method} Ref: ${reference} (₦${verifiedAmount.toLocaleString('en-NG')}${
+            paymentType === 'deposit' ? ' deposit' : paymentType === 'balance' ? ' balance' : ''
+          }).`,
+        },
+        ...(Number(order.stage_index) < 6
+          ? [
+              {
+                order_id: order.id,
+                stage: 6,
+                title: 'Work in Progress',
+                detail: 'Payment verified. Assigned to OHIS Cyber Space specialist.',
+              },
+            ]
+          : []),
+      ]);
+
+      const customerEmail = await lookupCustomerEmail(supabase, String(order.customer_id));
+      if (customerEmail) {
+        void sendTransactionalEmail({
+          to: customerEmail,
+          subject: `Payment Receipt (${reference}) — OHIS Cyber Space`,
+          heading: `Payment confirmed for ${order.service_title}`,
+          intro: `Thank you ${order.customer_name}. We confirmed your payment of ₦${verifiedAmount.toLocaleString('en-NG')}.`,
+          details: [
+            { label: 'Receipt Reference', value: reference },
+            { label: 'Order Reference', value: String(order.id) },
+            { label: 'Amount Paid', value: `₦${verifiedAmount.toLocaleString('en-NG')}` },
+            {
+              label: 'Balance Remaining',
+              value: `₦${Math.max(0, totalAmount - newPaidAmount).toLocaleString('en-NG')}`,
+            },
+          ],
+        });
+      }
+
+      res.json({
+        ok: true,
+        receipt: {
+          ref: reference,
+          orderId: String(order.id),
+          quoteId,
+          serviceTitle: String(order.service_title),
+          method,
+          provider,
+          paymentType,
+          amount: verifiedAmount,
+          status: 'Confirmed' as const,
+          date: 'Just now',
+        },
+      });
+    } catch (err) {
+      console.error('[POST paystack/verify Error]', err);
+      res.status(500).json({ error: 'Could not verify payment right now.' });
+    }
+  });
+
+  // Customer declines a pending quotation (prevents accidental payment and notifies owner)
+  router.post('/quotations/:quoteId/decline', requireAuth, async (req: AuthedRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const profile = req.authProfile!;
+    const isAdmin = profile.role === 'owner' || profile.role === 'staff';
+    const quoteId = String(req.params.quoteId || '').trim();
+    const reason =
+      typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 600) : '';
+
+    try {
+      const { data: quote, error: qErr } = await supabase
+        .from('quotations')
+        .select('id, order_id, customer_id, service_title, status, amount')
+        .eq('id', quoteId)
+        .maybeSingle();
+
+      if (qErr) throw qErr;
+      if (!quote) {
+        res.status(404).json({ error: 'Quotation not found.' });
+        return;
+      }
+      if (!isAdmin && quote.customer_id !== profile.clerkUserId) {
+        res.status(403).json({ error: 'You do not have access to this quotation.' });
+        return;
+      }
+      if (quote.status === 'Approved & Paid') {
+        res.status(409).json({ error: 'This quotation has already been approved and paid.' });
+        return;
+      }
+
+      const { error: updQuoteErr } = await supabase
+        .from('quotations')
+        .update({ status: 'Declined' })
+        .eq('id', quote.id);
+      if (updQuoteErr) throw updQuoteErr;
+
+      const noteText = reason
+        ? `Customer declined quotation ${quote.id}: ${reason}`
+        : `Customer declined quotation ${quote.id}.`;
+
+      const baseOrderUpdate = {
+        stage_index: 2,
+        status_label: 'Under Review',
+        updated_at: new Date().toISOString(),
+      };
+      const { error: ordUpdErr } = await supabase
+        .from('orders')
+        .update({
+          ...baseOrderUpdate,
+          action_required_by: 'admin',
+          action_required_note: noteText,
+        })
+        .eq('id', quote.order_id);
+      if (ordUpdErr && isMissingColumnError(ordUpdErr)) {
+        await supabase.from('orders').update(baseOrderUpdate).eq('id', quote.order_id);
+      }
+
+      await supabase.from('order_timeline_events').insert({
+        order_id: quote.order_id,
+        stage: 2,
+        title: 'Quotation Declined by Customer',
+        detail: noteText,
+      });
+
+      const { data: thread } = await supabase
+        .from('message_threads')
+        .select('id')
+        .eq('order_id', quote.order_id)
+        .maybeSingle();
+
+      if (thread?.id) {
+        await supabase.from('messages').insert({
+          thread_id: thread.id,
+          sender: 'customer',
+          sender_label: profile.fullName || 'Customer',
+          text: noteText,
+        });
+        await supabase
+          .from('message_threads')
+          .update({ last_updated_at: new Date().toISOString() })
+          .eq('id', thread.id);
+      }
+
+      res.json({ ok: true, quoteId: quote.id, status: 'Declined' });
+    } catch (err) {
+      console.error('[POST quotations/decline Error]', err);
+      res.status(500).json({ error: 'Could not decline quotation right now.' });
     }
   });
 
@@ -1057,6 +2089,204 @@ export function createApiRouter(): Router {
     } catch (err) {
       console.error('[POST escalation Error]', err);
       res.status(500).json({ error: 'Could not escalate conversation.' });
+    }
+  });
+
+  // Public + Signed-In Human Support Contact submission (notifies main admins immediately)
+  router.post('/contact-support', async (req, res) => {
+    const ipKey =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+        : req.ip) || 'unknown';
+
+    if (isContactRateLimited(ipKey)) {
+      res.status(429).json({
+        error:
+          'You have sent several support messages recently. Please wait a few minutes or call OHIS Cyber Space at 0911 338 0413.',
+      });
+      return;
+    }
+
+    const optionalProfile = await resolveOptionalAuth(req);
+
+    const rawName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim() : '';
+    const fullName = (rawName || optionalProfile?.fullName || '').slice(0, 120);
+    const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const email = (rawEmail || optionalProfile?.email || '').slice(0, 160);
+    const phone =
+      typeof req.body?.phone === 'string'
+        ? req.body.phone.trim().replace(/[^\d+\-\s()]/g, '').slice(0, 32)
+        : '';
+    const topic =
+      typeof req.body?.topic === 'string' && req.body.topic.trim()
+        ? req.body.topic.trim().slice(0, 120)
+        : 'General Support';
+    const urgency: 'Normal' | 'Urgent' = req.body?.urgency === 'Urgent' ? 'Urgent' : 'Normal';
+    const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
+    const ohisSummary =
+      typeof req.body?.ohisSummary === 'string' ? req.body.ohisSummary.trim().slice(0, 800) : '';
+
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Please enter your full name.' });
+      return;
+    }
+    if (!EMAIL_REGEX.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address so our team can reply.' });
+      return;
+    }
+    if (message.length < 8) {
+      res.status(400).json({
+        error: 'Please describe how our team can help (at least 8 characters).',
+      });
+      return;
+    }
+
+    const ticketRef = generateReferenceId('SUP');
+    const supabase = getSupabaseAdmin();
+
+    if (!supabase) {
+      res.status(201).json({
+        ok: true,
+        ticketRef,
+        mode: 'local',
+      });
+      return;
+    }
+
+    try {
+      let linkedThreadId: string | null = null;
+      if (optionalProfile) {
+        const supportThreadId = `thread-support-${optionalProfile.clerkUserId.slice(-8)}`;
+        const { data: existingThread } = await supabase
+          .from('message_threads')
+          .select('id')
+          .eq('id', supportThreadId)
+          .maybeSingle();
+
+        if (!existingThread) {
+          await supabase.from('message_threads').insert({
+            id: supportThreadId,
+            customer_id: optionalProfile.clerkUserId,
+            eyebrow: 'Direct Human Support',
+            title: 'OHIS Cyber Space Direct Support',
+            subtitle: 'Human specialist support & escalations',
+            assigned_to: 'OHIS Cyber Space Owner',
+            is_ai_thread: false,
+            unread_count: 1,
+          });
+        }
+
+        await supabase.from('messages').insert({
+          thread_id: supportThreadId,
+          sender: 'customer',
+          sender_label: fullName,
+          body: `[${ticketRef} · ${topic}${urgency === 'Urgent' ? ' · Urgent' : ''}] ${message}${
+            ohisSummary ? `\n\nContext from OHIS chat: ${ohisSummary}` : ''
+          }`,
+        });
+
+        await supabase
+          .from('message_threads')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', supportThreadId);
+
+        linkedThreadId = supportThreadId;
+      }
+
+      // Try enriched insert first (if 002_support_and_notifications.sql has been run)
+      const enrichedPayload = {
+        customer_id: optionalProfile?.clerkUserId ?? null,
+        customer_name: fullName,
+        topic,
+        summary: message,
+        status: 'Open',
+        thread_id: linkedThreadId,
+        ticket_ref: ticketRef,
+        contact_email: email,
+        contact_phone: phone || null,
+        urgency,
+        ohis_summary: ohisSummary || null,
+        admin_read: false,
+      };
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from('escalations')
+        .insert(enrichedPayload)
+        .select('id')
+        .single();
+
+      if (insertErr) {
+        const info = extractSupabaseError(insertErr);
+        const missingExtendedCols =
+          info.code === '42703' ||
+          info.code === 'PGRST204' ||
+          info.message.toLowerCase().includes('column');
+
+        if (!missingExtendedCols) {
+          throw insertErr;
+        }
+
+        // Graceful fallback onto base 001_phase3_schema.sql columns
+        const fallbackSummary = encodeFallbackSummary({
+          ticketRef,
+          email,
+          phone: phone || undefined,
+          urgency,
+          message,
+          ohisSummary: ohisSummary || undefined,
+        });
+
+        const { data: fallbackInserted, error: fallbackErr } = await supabase
+          .from('escalations')
+          .insert({
+            customer_id: optionalProfile?.clerkUserId ?? null,
+            customer_name: fullName,
+            topic,
+            summary: fallbackSummary,
+            status: 'Open',
+            thread_id: linkedThreadId,
+          })
+          .select('id')
+          .single();
+
+        if (fallbackErr) throw fallbackErr;
+
+        res.status(201).json({
+          ok: true,
+          id: String(fallbackInserted.id),
+          ticketRef,
+          threadId: linkedThreadId,
+        });
+        return;
+      }
+
+      void sendTransactionalEmail({
+        to: getOwnerNotificationEmails(),
+        subject: `[Human Support · ${urgency}] ${ticketRef} · ${topic}`,
+        heading: `New Support Escalation (${ticketRef})`,
+        intro: `${fullName} (${email}${phone ? ` · ${phone}` : ''}) submitted a support request.`,
+        details: [
+          { label: 'Ticket Ref', value: ticketRef },
+          { label: 'Topic', value: topic },
+          { label: 'Urgency', value: urgency },
+          { label: 'Customer Email', value: email },
+        ],
+        actionNote: message.slice(0, 600),
+      });
+
+      res.status(201).json({
+        ok: true,
+        id: String(inserted.id),
+        ticketRef,
+        threadId: linkedThreadId,
+      });
+    } catch (err) {
+      const info = extractSupabaseError(err);
+      console.error('[POST /api/contact-support Error]', info.code || 'ERR', info.message);
+      res.status(500).json({
+        error:
+          'We could not deliver your support request right now. Please try again or call 0911 338 0413.',
+      });
     }
   });
 
@@ -1244,8 +2474,19 @@ export function createApiRouter(): Router {
         .replace(/^-+|-+$/g, '')
         .slice(0, 60)}-${id.slice(-4)}`;
 
+      const perPagePrice = Math.max(0, Math.min(500_000, Math.round(Number(req.body?.perPagePrice) || 0)));
+      const complexSurcharge = Math.max(0, Math.min(5_000_000, Math.round(Number(req.body?.complexSurcharge) || 0)));
+      const approvalRequired = Boolean(req.body?.approvalRequired);
+      const allowDeposit = Boolean(req.body?.allowDeposit);
+      const depositPercent = Math.max(10, Math.min(90, Math.round(Number(req.body?.depositPercent) || 50)));
+      const includedRevisions = Math.max(0, Math.min(10, Math.round(Number(req.body?.includedRevisions ?? 2))));
+      const revisionPolicy =
+        typeof req.body?.revisionPolicy === 'string' && req.body.revisionPolicy.trim()
+          ? req.body.revisionPolicy.trim().slice(0, 400)
+          : `Includes up to ${includedRevisions} rounds of reasonable adjustments aligned to your original brief.`;
+
       try {
-        const { error } = await supabase.from('services').insert({
+        const baseServiceRow = {
           id,
           slug,
           name,
@@ -1282,9 +2523,27 @@ export function createApiRouter(): Router {
           featured: Boolean(req.body?.featured),
           icon_key: iconKey,
           is_active: true,
+        };
+
+        const { error } = await supabase.from('services').insert({
+          ...baseServiceRow,
+          per_page_price: perPagePrice,
+          complex_surcharge: complexSurcharge,
+          approval_required: approvalRequired,
+          allow_deposit: allowDeposit,
+          deposit_percent: depositPercent,
+          included_revisions: includedRevisions,
+          revision_policy: revisionPolicy,
         });
 
-        if (error) throw error;
+        if (error) {
+          if (isMissingColumnError(error)) {
+            const { error: baseErr } = await supabase.from('services').insert(baseServiceRow);
+            if (baseErr) throw baseErr;
+          } else {
+            throw error;
+          }
+        }
 
         if (addons.length > 0) {
           const addonRows = addons.map((a, idx) => ({
@@ -1387,13 +2646,58 @@ export function createApiRouter(): Router {
         updates.featured = req.body.featured;
       }
 
+      const extendedUpdates: Record<string, unknown> = { ...updates };
+      if (req.body?.perPagePrice !== undefined) {
+        const ppp = Number(req.body.perPagePrice);
+        if (Number.isFinite(ppp) && ppp >= 0 && ppp <= 500_000) {
+          extendedUpdates.per_page_price = Math.round(ppp);
+        }
+      }
+      if (req.body?.complexSurcharge !== undefined) {
+        const cs = Number(req.body.complexSurcharge);
+        if (Number.isFinite(cs) && cs >= 0 && cs <= 5_000_000) {
+          extendedUpdates.complex_surcharge = Math.round(cs);
+        }
+      }
+      if (typeof req.body?.approvalRequired === 'boolean') {
+        extendedUpdates.approval_required = req.body.approvalRequired;
+      }
+      if (typeof req.body?.allowDeposit === 'boolean') {
+        extendedUpdates.allow_deposit = req.body.allowDeposit;
+      }
+      if (req.body?.depositPercent !== undefined) {
+        const dp = Number(req.body.depositPercent);
+        if (Number.isFinite(dp) && dp >= 10 && dp <= 90) {
+          extendedUpdates.deposit_percent = Math.round(dp);
+        }
+      }
+      if (req.body?.includedRevisions !== undefined) {
+        const ir = Number(req.body.includedRevisions);
+        if (Number.isFinite(ir) && ir >= 0 && ir <= 10) {
+          extendedUpdates.included_revisions = Math.round(ir);
+        }
+      }
+      if (typeof req.body?.revisionPolicy === 'string' && req.body.revisionPolicy.trim()) {
+        extendedUpdates.revision_policy = req.body.revisionPolicy.trim().slice(0, 400);
+      }
+
       try {
         const { error: updErr } = await supabase
           .from('services')
-          .update(updates)
+          .update(extendedUpdates)
           .eq('id', serviceId);
 
-        if (updErr) throw updErr;
+        if (updErr) {
+          if (isMissingColumnError(updErr)) {
+            const { error: baseErr } = await supabase
+              .from('services')
+              .update(updates)
+              .eq('id', serviceId);
+            if (baseErr) throw baseErr;
+          } else {
+            throw updErr;
+          }
+        }
 
         if (Array.isArray(req.body?.addons)) {
           const addons = sanitizeAddonsArray(req.body.addons);
@@ -1551,27 +2855,294 @@ export function createApiRouter(): Router {
           sort_order: 0,
         });
 
-        await supabase
+        const baseQuoteOrdUpd = {
+          amount: rounded,
+          stage_index: 4,
+          status_label: 'Awaiting Payment',
+          updated_at: new Date().toISOString(),
+        };
+        const { error: qOrdErr } = await supabase
           .from('orders')
           .update({
-            amount: rounded,
-            stage_index: 3,
-            status_label: 'Awaiting Payment',
-            updated_at: new Date().toISOString(),
+            ...baseQuoteOrdUpd,
+            action_required_by: 'customer',
+            action_required_note: `Quotation ${quoteId} (₦${rounded.toLocaleString('en-NG')}) is ready for payment.`,
           })
           .eq('id', order.id);
+        if (qOrdErr && isMissingColumnError(qOrdErr)) {
+          await supabase.from('orders').update(baseQuoteOrdUpd).eq('id', order.id);
+        }
 
-        await supabase.from('order_timeline_events').insert({
-          order_id: order.id,
-          stage: 3,
-          title: 'Quotation Issued',
-          detail: `OHIS Cyber Space Owner issued ${quoteId} for ₦${rounded.toLocaleString('en-NG')}.`,
-        });
+        await supabase.from('order_timeline_events').insert([
+          {
+            order_id: order.id,
+            stage: 3,
+            title: 'Quotation Issued',
+            detail: `OHIS Cyber Space Owner issued ${quoteId} for ₦${rounded.toLocaleString('en-NG')}.`,
+          },
+          {
+            order_id: order.id,
+            stage: 4,
+            title: 'Awaiting Payment',
+            detail: `Ready for checkout in your Quotations & Payments portal (${quoteId}).`,
+          },
+        ]);
+
+        const customerEmail = await lookupCustomerEmail(supabase, String(order.customer_id));
+        if (customerEmail) {
+          void sendTransactionalEmail({
+            to: customerEmail,
+            subject: `New Quotation ${quoteId} (${order.id}) — OHIS Cyber Space`,
+            heading: `Your quotation for ${order.service_title} is ready`,
+            intro: `Hello ${order.customer_name}, OHIS Cyber Space has reviewed your request and issued a formal quotation.`,
+            details: [
+              { label: 'Order Reference', value: String(order.id) },
+              { label: 'Quotation ID', value: quoteId },
+              { label: 'Amount', value: `₦${rounded.toLocaleString('en-NG')}` },
+            ],
+            actionNote: note || 'Sign in to your Customer Portal to review and complete payment via Paystack.',
+          });
+        }
 
         res.status(201).json({ ok: true, quoteId });
       } catch (err) {
         console.error('[POST quote Error]', err);
         res.status(500).json({ error: 'Could not issue quotation.' });
+      }
+    }
+  );
+
+  // Admin: Approve incoming request (moves to Under Review / Approved for quoting)
+  router.post(
+    '/admin/orders/:orderId/approve',
+    requireAuth,
+    requireStaffOrOwner,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const note =
+        typeof req.body?.note === 'string' && req.body.note.trim()
+          ? req.body.note.trim().slice(0, 400)
+          : 'Request approved by OHIS Cyber Space owner and accepted for processing.';
+
+      try {
+        const { data: order, error: ordErr } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('id', req.params.orderId)
+          .maybeSingle();
+        if (ordErr) throw ordErr;
+        if (!order) {
+          res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+
+        const nextStage = Math.max(2, Number(order.stage_index));
+        const baseUpd = {
+          stage_index: nextStage,
+          status_label: nextStage === 2 ? 'Under Review' : String(order.status_label),
+          updated_at: new Date().toISOString(),
+        };
+        const { error: updErr } = await supabase
+          .from('orders')
+          .update({
+            ...baseUpd,
+            decline_reason: null,
+            action_required_by: order.amount === null ? 'admin' : 'none',
+            action_required_note: null,
+          })
+          .eq('id', order.id);
+        if (updErr && isMissingColumnError(updErr)) {
+          await supabase.from('orders').update(baseUpd).eq('id', order.id);
+        }
+
+        await supabase.from('order_timeline_events').insert({
+          order_id: order.id,
+          stage: nextStage,
+          title: 'Request Approved',
+          detail: note,
+        });
+
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[POST approve Error]', err);
+        res.status(500).json({ error: 'Could not approve request.' });
+      }
+    }
+  );
+
+  // Admin: Decline incoming request with customer-facing reason
+  router.post(
+    '/admin/orders/:orderId/decline',
+    requireAuth,
+    requireStaffOrOwner,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const reason =
+        typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 600) : '';
+      if (reason.length < 4) {
+        res.status(400).json({ error: 'Please enter a brief explanation for declining this request.' });
+        return;
+      }
+
+      try {
+        const { data: order, error: ordErr } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('id', req.params.orderId)
+          .maybeSingle();
+        if (ordErr) throw ordErr;
+        if (!order) {
+          res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+
+        const baseUpd = {
+          status_label: 'Declined',
+          expected_delivery: 'Declined',
+          updated_at: new Date().toISOString(),
+        };
+        const { error: updErr } = await supabase
+          .from('orders')
+          .update({
+            ...baseUpd,
+            decline_reason: reason,
+            action_required_by: 'none',
+            action_required_note: null,
+          })
+          .eq('id', order.id);
+        if (updErr && isMissingColumnError(updErr)) {
+          await supabase.from('orders').update(baseUpd).eq('id', order.id);
+        }
+
+        await supabase.from('order_timeline_events').insert({
+          order_id: order.id,
+          stage: Math.max(1, Math.min(10, Number(order.stage_index))),
+          title: 'Request Declined',
+          detail: reason,
+        });
+
+        const threadId = `thread-${order.id}`;
+        const { data: existingThread } = await supabase
+          .from('message_threads')
+          .select('id')
+          .eq('id', threadId)
+          .maybeSingle();
+        if (existingThread) {
+          await supabase.from('messages').insert({
+            thread_id: threadId,
+            sender: 'specialist',
+            sender_label: 'OHIS Cyber Space Owner',
+            body: `We are unable to proceed with request ${order.id}: ${reason}`,
+          });
+        }
+
+        const customerEmail = await lookupCustomerEmail(supabase, String(order.customer_id));
+        if (customerEmail) {
+          void sendTransactionalEmail({
+            to: customerEmail,
+            subject: `Update on Request ${order.id} — OHIS Cyber Space`,
+            heading: `Request ${order.id} could not be accepted`,
+            intro: `Hello ${order.customer_name}, we reviewed your request for ${order.service_title}.`,
+            actionNote: reason,
+          });
+        }
+
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[POST decline Error]', err);
+        res.status(500).json({ error: 'Could not decline request.' });
+      }
+    }
+  );
+
+  // Admin: Request Additional Information / Missing Documents from Customer
+  router.post(
+    '/admin/orders/:orderId/request-info',
+    requireAuth,
+    requireStaffOrOwner,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const note =
+        typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 1000) : '';
+      if (note.length < 4) {
+        res.status(400).json({ error: 'Please specify what additional information or file is needed.' });
+        return;
+      }
+
+      try {
+        const { data: order, error: ordErr } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('id', req.params.orderId)
+          .maybeSingle();
+        if (ordErr) throw ordErr;
+        if (!order) {
+          res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+
+        const baseUpd = {
+          updated_at: new Date().toISOString(),
+        };
+        const { error: updErr } = await supabase
+          .from('orders')
+          .update({
+            ...baseUpd,
+            action_required_by: 'customer',
+            action_required_note: note,
+          })
+          .eq('id', order.id);
+        if (updErr && isMissingColumnError(updErr)) {
+          await supabase.from('orders').update(baseUpd).eq('id', order.id);
+        }
+
+        await supabase.from('order_timeline_events').insert({
+          order_id: order.id,
+          stage: Math.max(1, Math.min(10, Number(order.stage_index))),
+          title: 'Additional Information Requested',
+          detail: note,
+        });
+
+        const threadId = `thread-${order.id}`;
+        const { data: existingThread } = await supabase
+          .from('message_threads')
+          .select('id')
+          .eq('id', threadId)
+          .maybeSingle();
+        if (existingThread) {
+          await supabase.from('messages').insert({
+            thread_id: threadId,
+            sender: 'specialist',
+            sender_label: 'OHIS Cyber Space Owner',
+            body: `[Additional Information Needed] ${note}`,
+          });
+          await supabase
+            .from('message_threads')
+            .update({ unread_count: 1, updated_at: new Date().toISOString() })
+            .eq('id', threadId);
+        }
+
+        const customerEmail = await lookupCustomerEmail(supabase, String(order.customer_id));
+        if (customerEmail) {
+          void sendTransactionalEmail({
+            to: customerEmail,
+            subject: `Action Required on ${order.id} — OHIS Cyber Space`,
+            heading: `Additional details needed for ${order.service_title}`,
+            intro: `Hello ${order.customer_name}, our team needs a quick detail or file to keep order ${order.id} moving.`,
+            actionNote: note,
+          });
+        }
+
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[POST request-info Error]', err);
+        res.status(500).json({ error: 'Could not send information request.' });
       }
     }
   );
@@ -1599,7 +3170,7 @@ export function createApiRouter(): Router {
       try {
         const { data: order, error: ordErr } = await supabase
           .from('orders')
-          .select('id')
+          .select('id, customer_id, customer_name, service_title')
           .eq('id', req.params.orderId)
           .maybeSingle();
 
@@ -1610,18 +3181,43 @@ export function createApiRouter(): Router {
         }
 
         const stageTitle = ORDER_STAGES_LIST[stageIndex - 1];
-        const statusLabel = stageIndex === 3 ? 'Awaiting Payment' : stageTitle;
+        const statusLabel = stageIndex === 3 || stageIndex === 4 ? 'Awaiting Payment' : stageTitle;
+        const actionBy =
+          stageIndex === 3 || stageIndex === 4 || stageIndex === 7
+            ? 'customer'
+            : stageIndex === 10
+            ? 'none'
+            : 'admin';
+
+        const baseUpd = {
+          stage_index: stageIndex,
+          status_label: statusLabel,
+          expected_delivery: stageIndex === 10 ? 'Delivered' : undefined,
+          updated_at: new Date().toISOString(),
+        };
 
         const { error: updErr } = await supabase
           .from('orders')
           .update({
-            stage_index: stageIndex,
-            status_label: statusLabel,
-            expected_delivery: stageIndex === 10 ? 'Delivered' : undefined,
-            updated_at: new Date().toISOString(),
+            ...baseUpd,
+            action_required_by: actionBy,
+            action_required_note:
+              stageIndex === 7
+                ? 'Your completed draft is ready for review in your portal.'
+                : null,
           })
           .eq('id', order.id);
-        if (updErr) throw updErr;
+        if (updErr) {
+          if (isMissingColumnError(updErr)) {
+            const { error: fbErr } = await supabase
+              .from('orders')
+              .update(baseUpd)
+              .eq('id', order.id);
+            if (fbErr) throw fbErr;
+          } else {
+            throw updErr;
+          }
+        }
 
         await supabase.from('order_timeline_events').insert({
           order_id: order.id,
@@ -1629,6 +3225,21 @@ export function createApiRouter(): Router {
           title: stageTitle,
           detail: detail || `Updated to ${stageTitle} by OHIS Cyber Space admin.`,
         });
+
+        if (stageIndex === 7 || stageIndex === 9 || stageIndex === 10) {
+          const customerEmail = await lookupCustomerEmail(supabase, String(order.customer_id));
+          if (customerEmail) {
+            void sendTransactionalEmail({
+              to: customerEmail,
+              subject: `${stageTitle}: ${order.id} — OHIS Cyber Space`,
+              heading: `Order ${order.id} is now ${stageTitle}`,
+              intro: `Hello ${order.customer_name}, there is a new milestone update on ${order.service_title}.`,
+              actionNote:
+                detail ||
+                'Sign in to your OHIS Cyber Space portal to view progress and access your files.',
+            });
+          }
+        }
 
         res.json({ ok: true, stageIndex, statusLabel });
       } catch (err) {
@@ -1652,7 +3263,7 @@ export function createApiRouter(): Router {
       try {
         const { data: order, error: ordErr } = await supabase
           .from('orders')
-          .select('id, stage_index')
+          .select('id, stage_index, customer_id, customer_name, service_title')
           .eq('id', req.params.orderId)
           .maybeSingle();
 
@@ -1664,15 +3275,32 @@ export function createApiRouter(): Router {
 
         const nextStage = deliverableName ? 7 : Math.min(Number(order.stage_index) + 1, 10);
         const stageTitle = ORDER_STAGES_LIST[nextStage - 1];
+        const actionBy =
+          nextStage === 3 || nextStage === 4 || nextStage === 7
+            ? 'customer'
+            : nextStage === 10
+            ? 'none'
+            : 'admin';
 
-        await supabase
+        const baseUpd = {
+          stage_index: nextStage,
+          status_label: stageTitle,
+          updated_at: new Date().toISOString(),
+        };
+
+        const { error: updErr } = await supabase
           .from('orders')
           .update({
-            stage_index: nextStage,
-            status_label: stageTitle,
-            updated_at: new Date().toISOString(),
+            ...baseUpd,
+            action_required_by: actionBy,
+            action_required_note: deliverableName
+              ? `Deliverable ${deliverableName} is ready for your review.`
+              : null,
           })
           .eq('id', order.id);
+        if (updErr && isMissingColumnError(updErr)) {
+          await supabase.from('orders').update(baseUpd).eq('id', order.id);
+        }
 
         await supabase.from('order_timeline_events').insert({
           order_id: order.id,
@@ -1682,6 +3310,25 @@ export function createApiRouter(): Router {
             ? `Uploaded deliverable ${deliverableName} for customer review.`
             : `Order moved to ${stageTitle} by OHIS Cyber Space admin.`,
         });
+
+        if (deliverableName || nextStage === 7 || nextStage === 9 || nextStage === 10) {
+          const customerEmail = await lookupCustomerEmail(supabase, String(order.customer_id));
+          if (customerEmail) {
+            void sendTransactionalEmail({
+              to: customerEmail,
+              subject: deliverableName
+                ? `Deliverable Ready for Review (${order.id}) — OHIS Cyber Space`
+                : `${stageTitle} (${order.id}) — OHIS Cyber Space`,
+              heading: deliverableName
+                ? `Your file for ${order.service_title} is ready to review`
+                : `Order ${order.id} moved to ${stageTitle}`,
+              intro: `Hello ${order.customer_name}, please review your update inside your OHIS Cyber Space Customer Portal.`,
+              actionNote: deliverableName
+                ? `Uploaded file: ${deliverableName}. Download it from My Files or your Order page to approve or request a revision.`
+                : `Current stage: ${stageTitle}.`,
+            });
+          }
+        }
 
         res.json({ ok: true, stageIndex: nextStage, statusLabel: stageTitle });
       } catch (err) {
@@ -1699,17 +3346,98 @@ export function createApiRouter(): Router {
       const supabase = requireSupabase(res);
       if (!supabase) return;
 
+      const escalationId = req.params.escalationId;
       try {
+        fallbackReadEscalationIds.add(escalationId);
         const { error } = await supabase
           .from('escalations')
-          .update({ status: 'Resolved' })
-          .eq('id', req.params.escalationId);
+          .update({ status: 'Resolved', admin_read: true })
+          .eq('id', escalationId);
 
-        if (error) throw error;
+        if (error) {
+          const info = extractSupabaseError(error);
+          if (info.code === '42703' || info.code === 'PGRST204') {
+            const { error: baseErr } = await supabase
+              .from('escalations')
+              .update({ status: 'Resolved' })
+              .eq('id', escalationId);
+            if (baseErr) throw baseErr;
+          } else {
+            throw error;
+          }
+        }
         res.json({ ok: true });
       } catch (err) {
         console.error('[PATCH escalation Error]', err);
         res.status(500).json({ error: 'Could not resolve escalation.' });
+      }
+    }
+  );
+
+  // Mark a single support escalation notification as read
+  router.patch(
+    '/admin/escalations/:escalationId/read',
+    requireAuth,
+    requireStaffOrOwner,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const escalationId = req.params.escalationId;
+      fallbackReadEscalationIds.add(escalationId);
+      try {
+        const { error } = await supabase
+          .from('escalations')
+          .update({ admin_read: true })
+          .eq('id', escalationId);
+
+        if (error) {
+          const info = extractSupabaseError(error);
+          if (info.code !== '42703' && info.code !== 'PGRST204') {
+            throw error;
+          }
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[PATCH escalation read Error]', err);
+        res.status(500).json({ error: 'Could not update notification status.' });
+      }
+    }
+  );
+
+  // Mark all open support notifications as read
+  router.patch(
+    '/admin/notifications/read-all',
+    requireAuth,
+    requireStaffOrOwner,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      try {
+        const { data: openRows } = await supabase
+          .from('escalations')
+          .select('id')
+          .eq('status', 'Open');
+        for (const row of openRows ?? []) {
+          fallbackReadEscalationIds.add(String(row.id));
+        }
+
+        const { error } = await supabase
+          .from('escalations')
+          .update({ admin_read: true })
+          .eq('admin_read', false);
+
+        if (error) {
+          const info = extractSupabaseError(error);
+          if (info.code !== '42703' && info.code !== 'PGRST204') {
+            throw error;
+          }
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[PATCH read-all notifications Error]', err);
+        res.status(500).json({ error: 'Could not mark notifications as read.' });
       }
     }
   );
@@ -1767,6 +3495,149 @@ export function createApiRouter(): Router {
       } catch (err) {
         console.error('[PATCH team role Error]', err);
         res.status(500).json({ error: 'Could not update team member role.' });
+      }
+    }
+  );
+
+  // ============================================================================
+  // Brand Logo Settings (Public read + Owner/Staff upload & reset)
+  // ============================================================================
+  router.get('/branding', async (_req, res) => {
+    const cached = await loadBrandLogoFromStorage();
+    res.json({
+      logoUrl:
+        cached.hasLogo && cached.updatedAt
+          ? `/api/branding/logo?v=${encodeURIComponent(cached.updatedAt)}`
+          : null,
+      updatedAt: cached.updatedAt,
+      fileName: cached.fileName,
+    });
+  });
+
+  router.get('/branding/logo', async (_req, res) => {
+    const cached = await loadBrandLogoFromStorage();
+    if (!cached.hasLogo || !cached.buffer || !cached.mimeType) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', cached.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(cached.buffer);
+  });
+
+  router.post(
+    '/admin/branding/logo',
+    requireAuth,
+    requireStaffOrOwner,
+    express.raw({
+      type: ['image/png', 'image/jpeg', 'image/webp'],
+      limit: '2mb',
+    }),
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const rawBody = req.body;
+      if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+        res.status(400).json({
+          error: 'Please upload a valid PNG, JPG, or WebP logo image (max 2 MB).',
+        });
+        return;
+      }
+
+      if (rawBody.length > MAX_LOGO_BYTES) {
+        res.status(400).json({ error: 'Logo image must be 2 MB or smaller.' });
+        return;
+      }
+
+      const detectedMime = detectImageMimeFromMagicBytes(rawBody);
+      if (!detectedMime || !ALLOWED_LOGO_MIMES.has(detectedMime)) {
+        res.status(400).json({
+          error: 'Only valid PNG, JPG, or WebP image files are permitted for the brand logo.',
+        });
+        return;
+      }
+
+      const rawFileNameHeader = String(req.headers['x-file-name'] || 'ohis-logo.png');
+      const safeFileName =
+        rawFileNameHeader
+          .replace(/[^a-zA-Z0-9._-]/g, '_')
+          .slice(0, 80) || 'ohis-logo.png';
+      const updatedAt = new Date().toISOString();
+
+      try {
+        const { error: uploadErr } = await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .upload(BRAND_LOGO_STORAGE_PATH, rawBody, {
+            contentType: detectedMime,
+            upsert: true,
+          });
+        if (uploadErr) throw uploadErr;
+
+        const metaPayload = Buffer.from(
+          JSON.stringify({ mimeType: detectedMime, updatedAt, fileName: safeFileName }),
+          'utf-8'
+        );
+        const { error: metaErr } = await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .upload(BRAND_LOGO_META_PATH, metaPayload, {
+            contentType: 'application/json',
+            upsert: true,
+          });
+        if (metaErr) throw metaErr;
+
+        brandLogoCache = {
+          checkedAt: Date.now(),
+          hasLogo: true,
+          buffer: rawBody,
+          mimeType: detectedMime,
+          updatedAt,
+          fileName: safeFileName,
+        };
+
+        res.json({
+          ok: true,
+          logoUrl: `/api/branding/logo?v=${encodeURIComponent(updatedAt)}`,
+          updatedAt,
+          fileName: safeFileName,
+        });
+      } catch (err) {
+        console.error('[POST admin/branding/logo Error]', err);
+        res.status(500).json({
+          error:
+            'Could not save the brand logo to storage. Ensure the order-documents bucket exists in Supabase.',
+        });
+      }
+    }
+  );
+
+  router.delete(
+    '/admin/branding/logo',
+    requireAuth,
+    requireStaffOrOwner,
+    async (_req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      try {
+        await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .remove([BRAND_LOGO_STORAGE_PATH, BRAND_LOGO_META_PATH]);
+
+        brandLogoCache = {
+          checkedAt: Date.now(),
+          hasLogo: false,
+          buffer: null,
+          mimeType: null,
+          updatedAt: null,
+          fileName: null,
+        };
+
+        res.json({ ok: true, logoUrl: null });
+      } catch (err) {
+        console.error('[DELETE admin/branding/logo Error]', err);
+        res.status(500).json({ error: 'Could not remove the brand logo.' });
       }
     }
   );

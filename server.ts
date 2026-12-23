@@ -4,7 +4,18 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { createApiRouter } from './server/apiRoutes.ts';
-import { buildLiveOhisCatalogueSection } from './server/supabase.ts';
+import {
+  buildLiveOhisCatalogueSection,
+  fetchAllServices,
+  getDefaultServicesFormatted,
+  getSupabaseAdmin,
+} from './server/supabase.ts';
+import { calculateAuthoritativeQuote } from './server/pricing.ts';
+import {
+  groqChatCompletion,
+  GroqRotatorError,
+  isGroqConfigured,
+} from './server/groqRotator.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,6 +23,35 @@ const __dirname = path.dirname(__filename);
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+}
+
+interface ParsedAssistPayload {
+  matchedServiceId?: string;
+  recommendedServiceId?: string;
+  recommendedSpeed?: string;
+  suggestedSpeed?: string;
+  recommendedComplexity?: string;
+  suggestedComplexity?: string;
+  estimatedPageCount?: number;
+  suggestedPageCount?: number;
+  structuredBrief?: string;
+  draftBrief?: string;
+  assistantGuidance?: string;
+  assistantSummary?: string;
+  followUpQuestions?: string[];
+}
+
+function extractJsonObject(raw: string): ParsedAssistPayload {
+  const trimmed = raw.trim();
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
+  const firstBrace = candidate.indexOf('{');
+  const lastBrace = candidate.lastIndexOf('}');
+  const jsonSlice =
+    firstBrace >= 0 && lastBrace > firstBrace
+      ? candidate.slice(firstBrace, lastBrace + 1)
+      : candidate;
+  return JSON.parse(jsonSlice) as ParsedAssistPayload;
 }
 
 function buildOhisSystemInstruction(liveCatalogueSection: string): string {
@@ -138,14 +178,15 @@ function getGeminiClient(): GoogleGenAI | null {
   return cachedAiClient;
 }
 
-async function createOhisReply(ai: GoogleGenAI, messages: ChatMessage[]): Promise<string> {
+async function createGeminiOhisReply(
+  ai: GoogleGenAI,
+  messages: ChatMessage[],
+  systemInstruction: string
+): Promise<string> {
   const inputSteps = messages.map((msg) => ({
     type: msg.role === 'user' ? ('user_input' as const) : ('model_output' as const),
     content: [{ type: 'text' as const, text: msg.content }],
   }));
-
-  const liveCatalogue = await buildLiveOhisCatalogueSection();
-  const systemInstruction = buildOhisSystemInstruction(liveCatalogue);
 
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -168,7 +209,6 @@ async function createOhisReply(ai: GoogleGenAI, messages: ChatMessage[]): Promis
     } catch (err) {
       lastError = err;
       const status = (err as { status?: number })?.status;
-      // Retry once only on transient 5xx/network errors
       if (attempt === 0 && (status === undefined || status >= 500)) {
         await new Promise((r) => setTimeout(r, 450));
         continue;
@@ -177,6 +217,45 @@ async function createOhisReply(ai: GoogleGenAI, messages: ChatMessage[]): Promis
     }
   }
   throw lastError;
+}
+
+async function createOhisReply(messages: ChatMessage[]): Promise<string> {
+  const liveCatalogue = await buildLiveOhisCatalogueSection();
+  const systemInstruction = buildOhisSystemInstruction(liveCatalogue);
+
+  // Primary engine: Groq 3-Key Automatic RPM/RPD Rotation
+  let groqError: unknown = null;
+  if (isGroqConfigured()) {
+    try {
+      return await groqChatCompletion({
+        systemPrompt: systemInstruction,
+        messages,
+        temperature: 0.45,
+        maxTokens: 750,
+      });
+    } catch (err) {
+      groqError = err;
+      console.warn(
+        '[OHIS Chat] Groq pool unavailable, checking Gemini fallback:',
+        err instanceof Error ? err.message : 'unknown error'
+      );
+    }
+  }
+
+  // Optional secondary fallback: Gemini API if configured
+  const ai = getGeminiClient();
+  if (ai) {
+    return await createGeminiOhisReply(ai, messages, systemInstruction);
+  }
+
+  if (groqError) {
+    throw groqError;
+  }
+
+  throw new GroqRotatorError(
+    'NO_KEYS',
+    'No Groq or Gemini API keys are configured for OHIS.'
+  );
 }
 
 async function startServer() {
@@ -207,19 +286,42 @@ async function startServer() {
       return;
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
+    if (!isGroqConfigured() && !getGeminiClient()) {
       res.status(503).json({
         error:
-          'OHIS is not connected yet because GEMINI_API_KEY is missing. Please add GEMINI_API_KEY in Settings > Secrets, or reach OHIS Cyber Space support directly at 0911 338 0413.',
+          'OHIS is not connected yet. Please add GROQ_API_KEY_1, GROQ_API_KEY_2, and GROQ_API_KEY_3 in Settings > Secrets, or reach OHIS Cyber Space support directly at 0911 338 0413.',
       });
       return;
     }
 
     try {
-      const reply = await createOhisReply(ai, validation.messages);
+      const reply = await createOhisReply(validation.messages);
       res.json({ reply });
     } catch (err) {
+      if (err instanceof GroqRotatorError) {
+        if (err.code === 'NO_KEYS') {
+          res.status(503).json({
+            error:
+              'OHIS is not connected yet. Please add GROQ_API_KEY_1, GROQ_API_KEY_2, and GROQ_API_KEY_3 in Settings > Secrets.',
+          });
+          return;
+        }
+        if (err.code === 'AUTH_FAILED') {
+          res.status(502).json({
+            error:
+              'OHIS could not authenticate with the configured Groq API keys. Please verify GROQ_API_KEY_1, GROQ_API_KEY_2, and GROQ_API_KEY_3 in Settings > Secrets.',
+          });
+          return;
+        }
+        if (err.code === 'RATE_LIMITED') {
+          res.status(429).json({
+            error:
+              'OHIS is handling high demand right now across all keys. Please try again in a few seconds, or contact OHIS Cyber Space at 0911 338 0413.',
+          });
+          return;
+        }
+      }
+
       const status = (err as { status?: number })?.status;
       const rawMessage = err instanceof Error ? err.message : '';
 
@@ -231,7 +333,7 @@ async function startServer() {
       ) {
         res.status(502).json({
           error:
-            'OHIS could not authenticate with Gemini. Please check your GEMINI_API_KEY in Settings > Secrets.',
+            'OHIS could not authenticate with the AI provider. Please check your API keys in Settings > Secrets.',
         });
         return;
       }
@@ -252,10 +354,312 @@ async function startServer() {
     }
   });
 
+  // Structured AI Request Assistant (Option 2: Describe What You Need + Chat Handoff)
+  // Primary: Groq 3-Key Rotation; Secondary: Gemini; Guaranteed deterministic rule-bound fallback.
+  // NEVER invents prices (server computes from official OHIS Cyber Space pricing rules).
+  app.post('/api/ohis-assist-request', async (req, res) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isRateLimited(clientIp)) {
+      res.status(429).json({
+        error: 'Too many requests in a short window. Please wait a moment and try again.',
+      });
+      return;
+    }
+
+    const description =
+      typeof req.body?.description === 'string' ? req.body.description.trim() : '';
+    const conversationContext =
+      typeof req.body?.conversationContext === 'string'
+        ? req.body.conversationContext.trim().slice(0, 1800)
+        : '';
+    const preferredServiceId =
+      typeof req.body?.preferredServiceId === 'string'
+        ? req.body.preferredServiceId.trim().slice(0, 80)
+        : '';
+
+    if (description.length < 4 && conversationContext.length < 6) {
+      res.status(400).json({
+        error: 'Please describe what you need help with (at least a few words).',
+      });
+      return;
+    }
+
+    if (description.length > 1500) {
+      res.status(400).json({ error: 'Please keep your description under 1,500 characters.' });
+      return;
+    }
+
+    // Load authoritative live active services
+    let activeServices = getDefaultServicesFormatted();
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      try {
+        const live = await fetchAllServices(supabase, false);
+        if (live.length > 0) activeServices = live;
+      } catch {
+        // Fallback to bundled catalogue defaults
+      }
+    }
+
+    const preferredService = preferredServiceId
+      ? activeServices.find((s) => s.id === preferredServiceId) ?? null
+      : null;
+
+    const buildFormattedAssistResponse = (params: {
+      service: (typeof activeServices)[number];
+      speed: 'Standard' | 'Express';
+      complexity: 'Standard' | 'Complex';
+      pageCount: number;
+      structuredBrief: string;
+      assistantGuidance: string;
+      followUpQuestions: string[];
+    }) => {
+      const authoritativeEstimate = calculateAuthoritativeQuote({
+        service: params.service,
+        speed: params.speed,
+        complexity: params.complexity,
+        pageCount: params.pageCount,
+        selectedAddons: [],
+      });
+
+      return {
+        matchedServiceId: params.service.id,
+        matchedServiceName: params.service.name,
+        recommendedSpeed: params.speed,
+        recommendedComplexity: params.complexity,
+        estimatedPageCount: params.pageCount,
+        structuredBrief: params.structuredBrief,
+        assistantGuidance: params.assistantGuidance,
+        followUpQuestions: params.followUpQuestions,
+        requiredDocs: params.service.requiredDocs,
+        quotation: {
+          proposalMode: authoritativeEstimate.proposalMode,
+          total: authoritativeEstimate.total,
+          depositEligible: authoritativeEstimate.depositEligible,
+          depositAmount: authoritativeEstimate.depositAmount,
+          includedRevisions: params.service.includedRevisions ?? 2,
+          revisionPolicy:
+            params.service.revisionPolicy ??
+            'Includes revisions within the original agreed scope before final approval.',
+        },
+      };
+    };
+
+    const buildKeywordFallback = () => {
+      const combined = `${description} ${conversationContext}`.toLowerCase();
+      let best = preferredService;
+
+      if (!best) {
+        const scored = activeServices.map((svc) => {
+          const hay = `${svc.name} ${svc.shortSubtitle} ${svc.category} ${svc.description}`.toLowerCase();
+          let score = 0;
+          if (combined.includes('jamb') || combined.includes('waec') || combined.includes('neco') || combined.includes('exam') || combined.includes('registr') || combined.includes('admission') || combined.includes('portal')) {
+            if (svc.id === 'srv-registrations' || hay.includes('registr')) score += 10;
+          }
+          if (combined.includes('cv') || combined.includes('resume') || combined.includes('cover letter') || combined.includes('job')) {
+            if (svc.id === 'srv-cv' || hay.includes('cv')) score += 10;
+          }
+          if (combined.includes('python') || combined.includes('excel') || combined.includes('data') || combined.includes('chart') || combined.includes('survey') || combined.includes('spss') || combined.includes('research')) {
+            if (svc.id === 'srv-python-data' || hay.includes('data')) score += 10;
+          }
+          if (combined.includes('project') || combined.includes('thesis') || combined.includes('chapter') || combined.includes('format') || combined.includes('citation') || combined.includes('typing') || combined.includes('document')) {
+            if (svc.id === 'srv-project-compilation' || hay.includes('project')) score += 10;
+          }
+          if (combined.includes('flyer') || combined.includes('poster') || combined.includes('logo') || combined.includes('design') || combined.includes('banner') || combined.includes('graphic')) {
+            if (svc.id === 'srv-graphics' || hay.includes('graphic')) score += 10;
+          }
+          if (combined.includes('website') || combined.includes('landing') || combined.includes('web') || combined.includes('portfolio')) {
+            if (svc.id === 'srv-web-landing' || hay.includes('web')) score += 10;
+          }
+          if (combined.includes('laptop') || combined.includes('software') || combined.includes('install') || combined.includes('windows') || combined.includes('computer') || combined.includes('troubleshoot')) {
+            if (svc.id === 'srv-laptop-support' || hay.includes('laptop')) score += 10;
+          }
+          for (const word of combined.split(/\W+/).filter((w) => w.length > 3)) {
+            if (hay.includes(word)) score += 1;
+          }
+          return { svc, score };
+        });
+        scored.sort((a, b) => b.score - a.score);
+        best = scored[0]?.svc ?? activeServices[0];
+      }
+
+      const urgent = /urgent|today|asap|express|tonight|quick|fast|emergency|tomorrow/.test(combined);
+      const pageMatch = combined.match(/(\d{1,3})\s*(?:pages?|pgs?|chapters?)/);
+      const detectedPages = pageMatch ? Math.max(1, Math.min(200, Number(pageMatch[1]) || 1)) : 1;
+      const complex = /complex|custom|bulk|advanced|multiple|full website|machine learning/.test(combined);
+
+      return buildFormattedAssistResponse({
+        service: best,
+        speed: urgent ? 'Express' : 'Standard',
+        complexity: complex ? 'Complex' : 'Standard',
+        pageCount: detectedPages,
+        structuredBrief: description || conversationContext.slice(0, 500),
+        assistantGuidance: `OHIS matched your request to "${best.name}" (${best.category}). Review the suggested requirements below and adjust any details before submitting.`,
+        followUpQuestions: [
+          `Do you have your supporting documents ready (${best.requiredDocs[0] || 'reference files'})?`,
+          'What is your target deadline or submission date?',
+          'Are there any specific formatting, portal, or custom preferences we should follow?',
+        ],
+      });
+    };
+
+    const catalogueJson = activeServices.map((s) => ({
+      id: s.id,
+      name: s.name,
+      category: s.category,
+      quoteMode: s.quoteMode,
+      turnaround: s.turnaround,
+      requiredDocs: s.requiredDocs,
+      description: s.description,
+    }));
+
+    const assistSystemPrompt =
+      'You are OHIS, the official AI customer representative for OHIS Cyber Space. Map the customer request to the SINGLE best matching service "id" from the provided list. Return ONLY a valid JSON object with these exact keys: {"matchedServiceId": string, "recommendedSpeed": "Standard" | "Express", "recommendedComplexity": "Standard" | "Complex", "estimatedPageCount": integer (1 to 500, default 1), "structuredBrief": string (clear structured brief ready to submit), "assistantGuidance": string (2-3 helpful sentences explaining why this service fits and what to prepare), "followUpQuestions": string[] (2 to 4 concise follow-up questions)}. NEVER invent or state any custom Naira prices in your guidance—the server calculates official pricing automatically from OHIS Cyber Space rules.';
+
+    const promptText = `Customer description: ${description || '(Provided via conversation)'}${
+      preferredService
+        ? `\nPreferred service hint (use if appropriate): ${preferredService.id} (${preferredService.name})`
+        : ''
+    }${
+      conversationContext ? `\n\nPrior OHIS chat context:\n${conversationContext}` : ''
+    }\n\nAvailable OHIS Cyber Space services (choose ONE exact "id"):\n${JSON.stringify(
+      catalogueJson
+    )}`;
+
+    const applyParsedAssist = (parsed: ParsedAssistPayload) => {
+      const requestedId = parsed.matchedServiceId || parsed.recommendedServiceId;
+      const matched =
+        activeServices.find((s) => s.id === requestedId) ??
+        preferredService ??
+        activeServices[0];
+
+      const rawSpeed = parsed.recommendedSpeed || parsed.suggestedSpeed;
+      const speed: 'Standard' | 'Express' = rawSpeed === 'Express' ? 'Express' : 'Standard';
+
+      const rawComplexity = parsed.recommendedComplexity || parsed.suggestedComplexity;
+      const complexity: 'Standard' | 'Complex' =
+        rawComplexity === 'Complex' ? 'Complex' : 'Standard';
+
+      const rawPages = parsed.estimatedPageCount ?? parsed.suggestedPageCount ?? 1;
+      const pageCount = Math.max(1, Math.min(500, Math.round(Number(rawPages) || 1)));
+
+      const followUpQuestions = Array.isArray(parsed.followUpQuestions)
+        ? parsed.followUpQuestions
+            .filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+            .slice(0, 4)
+        : [];
+
+      const rawBrief = parsed.structuredBrief || parsed.draftBrief;
+      const structuredBrief =
+        typeof rawBrief === 'string' && rawBrief.trim()
+          ? rawBrief.trim().slice(0, 1800)
+          : description || conversationContext.slice(0, 600);
+
+      const rawGuidance = parsed.assistantGuidance || parsed.assistantSummary;
+      const assistantGuidance =
+        typeof rawGuidance === 'string' && rawGuidance.trim()
+          ? rawGuidance.trim().slice(0, 600)
+          : `OHIS matched your need to "${matched.name}".`;
+
+      return buildFormattedAssistResponse({
+        service: matched,
+        speed,
+        complexity,
+        pageCount,
+        structuredBrief,
+        assistantGuidance,
+        followUpQuestions:
+          followUpQuestions.length > 0
+            ? followUpQuestions
+            : ['Please confirm your preferred deadline and attach any supporting documents.'],
+      });
+    };
+
+    // 1. Primary: Groq 3-Key Automatic Rotation (JSON mode)
+    if (isGroqConfigured()) {
+      try {
+        const rawText = await groqChatCompletion({
+          systemPrompt: assistSystemPrompt,
+          messages: [{ role: 'user', content: promptText }],
+          jsonMode: true,
+          temperature: 0.2,
+          maxTokens: 850,
+        });
+        const parsed = extractJsonObject(rawText);
+        res.json(applyParsedAssist(parsed));
+        return;
+      } catch (err) {
+        console.warn(
+          '[OHIS Assist Groq Fallback]',
+          err instanceof Error ? err.message : 'Groq JSON assist error'
+        );
+      }
+    }
+
+    // 2. Secondary fallback: Gemini API if configured
+    const ai = getGeminiClient();
+    if (ai) {
+      try {
+        const assistSchema = {
+          type: 'object',
+          properties: {
+            matchedServiceId: { type: 'string' },
+            recommendedSpeed: { type: 'string', enum: ['Standard', 'Express'] },
+            recommendedComplexity: { type: 'string', enum: ['Standard', 'Complex'] },
+            estimatedPageCount: { type: 'integer' },
+            structuredBrief: { type: 'string' },
+            assistantGuidance: { type: 'string' },
+            followUpQuestions: {
+              type: 'array',
+              items: { type: 'string' },
+            },
+          },
+          required: [
+            'matchedServiceId',
+            'recommendedSpeed',
+            'recommendedComplexity',
+            'estimatedPageCount',
+            'structuredBrief',
+            'assistantGuidance',
+            'followUpQuestions',
+          ],
+        };
+
+        const interaction = await ai.interactions.create({
+          model: 'gemini-helium',
+          input: promptText,
+          system_instruction: assistSystemPrompt,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: assistSchema,
+          },
+          generation_config: {
+            thinking_level: 'low',
+          },
+          store: false,
+        });
+
+        const rawText = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
+        const parsed = extractJsonObject(rawText);
+        res.json(applyParsedAssist(parsed));
+        return;
+      } catch (err) {
+        console.warn(
+          '[OHIS Assist Gemini Fallback]',
+          err instanceof Error ? err.message : 'Gemini JSON assist error'
+        );
+      }
+    }
+
+    // 3. Guaranteed deterministic rule-bound fallback so customers are never blocked
+    res.json(buildKeywordFallback());
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

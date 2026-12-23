@@ -17,12 +17,16 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { EditorialCtaBand } from '../components/EditorialCtaBand';
+import { OhisMark } from '../components/OhisMark';
 import { PublicLayout } from '../components/PublicLayout';
 import { Reveal } from '../components/Reveal';
 import { SafeImage } from '../components/SafeImage';
 import { ServiceCategoriesSection } from '../components/ServiceCategoriesSection';
+import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
-import { ASSETS } from '../data/seed';
+import { resolveServiceProposalMode } from '../data/pricing';
+import { ASSETS, formatNaira } from '../data/seed';
 
 const JOURNEY_STEPS = [
   {
@@ -110,16 +114,26 @@ const FAQS = [
 ];
 
 export function HomePage() {
-  const { navigate } = useApp();
+  const { services, navigate, openPortal, openRequestWithHandoff, openContactSupport } = useApp();
   const [searchText, setSearchText] = useState('');
   const [openFaq, setOpenFaq] = useState<number>(0);
 
-  // Scroll-driven "How OHIS Cyber Space Works" timeline state & refs
-  const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
+  const featuredServices = services
+    .filter((s) => s.isActive !== false && s.featured)
+    .slice(0, 4);
+  const displayedFeatured =
+    featuredServices.length > 0
+      ? featuredServices
+      : services.filter((s) => s.isActive !== false).slice(0, 4);
+
+  // Non-sticky "How It Works" animated step progression (scroll-triggered + interactive)
   const howSectionRef = useRef<HTMLElement>(null);
-  const timelineListRef = useRef<HTMLOListElement>(null);
-  const desktopLineFillRef = useRef<HTMLDivElement>(null);
-  const mobileLineFillRef = useRef<HTMLDivElement>(null);
+  const [howInView, setHowInView] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  });
+  const [activeHowStep, setActiveHowStep] = useState<number>(0);
+  const [howUserFocused, setHowUserFocused] = useState<boolean>(false);
 
   // "Why Choose OHIS Cyber space" viewport bloom & photographic settle state
   const whySectionRef = useRef<HTMLElement>(null);
@@ -136,59 +150,16 @@ export function HomePage() {
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   });
 
-  // Scroll-linked progression for "How OHIS Cyber Space Works" + subtle parallax for "Your Personal Workspace"
+  // Subtle depth parallax for "Your Personal Workspace" background photo
   useEffect(() => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    if (reduced) {
-      if (desktopLineFillRef.current) desktopLineFillRef.current.style.transform = 'scaleX(1)';
-      if (mobileLineFillRef.current) mobileLineFillRef.current.style.transform = 'scaleY(1)';
-      setActiveStepIndex(JOURNEY_STEPS.length - 1);
-      return;
-    }
+    if (reduced) return;
 
     let rafId = 0;
 
     const updateOnScroll = () => {
       rafId = 0;
       const vh = window.innerHeight || 1;
-      const isDesktop = window.innerWidth >= 1024;
-
-      // 1. Scroll-driven "How OHIS Cyper Space Works" progress
-      const sectionEl = howSectionRef.current;
-      const listEl = timelineListRef.current;
-      if (sectionEl && listEl) {
-        let progress = 0;
-
-        if (isDesktop) {
-          const rect = sectionEl.getBoundingClientRect();
-          // Starts smoothly right as the section settles into view and completes before unsticking
-          const startTop = vh * 0.14;
-          const totalTravel = Math.max(rect.height - vh * 0.88, 1);
-          progress = Math.max(0, Math.min(1, (startTop - rect.top) / totalTravel));
-        } else {
-          const listRect = listEl.getBoundingClientRect();
-          // Vertical mobile progression tracks the reader's eye line down the 6 steps
-          const triggerY = vh * 0.62;
-          const totalTravel = Math.max(listRect.height * 0.82, 1);
-          progress = Math.max(0, Math.min(1, (triggerY - listRect.top) / totalTravel));
-        }
-
-        if (desktopLineFillRef.current) {
-          desktopLineFillRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
-        }
-        if (mobileLineFillRef.current) {
-          mobileLineFillRef.current.style.transform = `scaleY(${progress.toFixed(4)})`;
-        }
-
-        // Step nodes sit evenly at 0%, 20%, 40%, 60%, 80%, 100% along the connecting line
-        const nextActive = Math.min(
-          JOURNEY_STEPS.length - 1,
-          Math.max(0, Math.floor((progress + 0.04) * (JOURNEY_STEPS.length - 1)))
-        );
-        setActiveStepIndex((prev) => (prev === nextActive ? prev : nextActive));
-      }
-
-      // 2. Subtle vertical depth parallax for "Your Personal Workspace" background photo
       const wsEl = workspaceSectionRef.current;
       const wsBgEl = workspaceBgRef.current;
       if (wsEl && wsBgEl) {
@@ -196,7 +167,7 @@ export function HomePage() {
         if (wsRect.bottom > -80 && wsRect.top < vh + 80) {
           const ratio = (vh - wsRect.top) / (vh + wsRect.height);
           const clamped = Math.max(0, Math.min(1, ratio));
-          const offsetPx = (clamped - 0.5) * 24; // Gentle ±12px depth drift
+          const offsetPx = (clamped - 0.5) * 24;
           wsBgEl.style.transform = `translate3d(0, ${offsetPx.toFixed(2)}px, 0) scale(1.05)`;
         }
       }
@@ -219,15 +190,31 @@ export function HomePage() {
     };
   }, []);
 
-  // Viewport observers for "Why Choose OHIS" and "Your Personal Workspace" distinct entrances
+  // Viewport observers for How It Works, Why Choose OHIS, and Your Personal Workspace
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') {
+      setHowInView(true);
+      setActiveHowStep(JOURNEY_STEPS.length - 1);
       setWhyVisible(true);
       setWorkspaceVisible(true);
       return;
     }
 
     const observers: IntersectionObserver[] = [];
+
+    if (!howInView && howSectionRef.current) {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            setHowInView(true);
+            obs.disconnect();
+          }
+        },
+        { threshold: 0.22 }
+      );
+      obs.observe(howSectionRef.current);
+      observers.push(obs);
+    }
 
     if (!whyVisible && whySectionRef.current) {
       const obs = new IntersectionObserver(
@@ -260,7 +247,28 @@ export function HomePage() {
     return () => {
       observers.forEach((o) => o.disconnect());
     };
-  }, [whyVisible, workspaceVisible]);
+  }, [howInView, whyVisible, workspaceVisible]);
+
+  // Smooth sequential reveal of steps 01 -> 06 when How It Works enters view (zero scroll-lock)
+  useEffect(() => {
+    if (!howInView || howUserFocused) return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    if (reduced) {
+      setActiveHowStep(JOURNEY_STEPS.length - 1);
+      return;
+    }
+    let current = 0;
+    setActiveHowStep(0);
+    const interval = window.setInterval(() => {
+      current += 1;
+      if (current >= JOURNEY_STEPS.length) {
+        window.clearInterval(interval);
+        return;
+      }
+      setActiveHowStep(current);
+    }, 520);
+    return () => window.clearInterval(interval);
+  }, [howInView, howUserFocused]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,21 +312,21 @@ export function HomePage() {
           />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-5 sm:px-8 pt-56 pb-24 sm:pt-64 sm:pb-28 md:pt-24 md:pb-32 lg:pt-28 lg:pb-36">
-          <div className="max-w-xl lg:max-w-2xl space-y-6">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-8 pt-40 pb-20 sm:pt-56 sm:pb-28 md:pt-24 md:pb-32 lg:pt-28 lg:pb-36">
+          <div className="max-w-xl lg:max-w-2xl space-y-5 sm:space-y-6">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#00668A]">
               OHIS Cyber Space · Study. Work. Achieve.
             </p>
 
-            <h1 className="font-display font-bold text-5xl sm:text-6xl lg:text-[68px] leading-[1.01] tracking-[-0.03em] text-[#0B192C] [text-wrap:balance]">
+            <h1 className="font-display font-bold text-4xl sm:text-5xl md:text-6xl lg:text-[68px] leading-[1.03] tracking-[-0.03em] text-[#0B192C] [text-wrap:balance]">
               Your Online Cyber Café.
             </h1>
 
-            <p className="text-base sm:text-lg leading-relaxed text-slate-700 max-w-xl">
+            <p className="text-sm sm:text-base md:text-lg leading-relaxed text-slate-700 max-w-xl">
               School and exam registrations, professional CVs, academic formatting, graphic design, and dependable tech assistance—handled carefully online from one organised place.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3.5 pt-2">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-3.5 pt-2">
               <button
                 type="button"
                 onClick={() => navigate('catalogue')}
@@ -336,7 +344,7 @@ export function HomePage() {
               </button>
             </div>
 
-            <div className="pt-5 border-t border-slate-300/70 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs sm:text-sm font-medium text-slate-600">
+            <div className="pt-5 border-t border-slate-300/70 flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-2 text-xs sm:text-sm font-medium text-slate-600">
               <span className="tabular-nums">80+ Clients Served</span>
               <span className="text-slate-300" aria-hidden="true">|</span>
               <span>Paystack Secured</span>
@@ -348,14 +356,14 @@ export function HomePage() {
       </section>
 
       {/* 2. INTEGRATED SERVICE SEARCH — Natural, human, zero "AI" badges */}
-      <section className="max-w-5xl mx-auto px-5 sm:px-8 -mt-12 pb-14 sm:pb-16 relative z-20">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 shadow-[0_20px_50px_-24px_rgba(11,25,44,0.16)] space-y-5">
+      <section className="max-w-5xl mx-auto px-4 sm:px-8 -mt-8 sm:-mt-12 pb-12 sm:pb-16 relative z-20">
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-8 shadow-[0_20px_50px_-24px_rgba(11,25,44,0.16)] space-y-5">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F172A]">
               What do you need help with today?
             </h2>
             <p className="text-sm text-slate-600">
-              Search our catalogue or type the task you want to complete.
+              Browse the catalogue or describe what you need in plain language so OHIS can match the right service and estimate.
             </p>
           </div>
 
@@ -370,16 +378,31 @@ export function HomePage() {
                 type="search"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                placeholder="e.g. JAMB registration, ATS CV, project formatting, flyer design..."
+                placeholder="e.g. I need help registering for JAMB, ATS CV, project formatting..."
                 className="w-full pl-11 pr-4 py-3.5 rounded-[10px] bg-[#F8FAFC] border border-slate-200 text-[#0F172A] placeholder:text-slate-400 text-sm sm:text-base focus:bg-white focus:border-[#00668A] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/30 transition-colors"
               />
             </label>
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center px-6 py-3.5 rounded-[10px] bg-[#0B192C] text-white text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[#00668A] transition-colors duration-200"
-            >
-              Find Service
-            </button>
+            <div className="flex flex-wrap sm:flex-nowrap gap-2.5 shrink-0">
+              <button
+                type="submit"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center px-5 py-3.5 rounded-[10px] bg-[#0B192C] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#00668A] transition-colors duration-200"
+              >
+                Find Service
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openRequestWithHandoff({
+                    mode: 'describe',
+                    descriptionPrompt: searchText.trim() || undefined,
+                  })
+                }
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-[10px] bg-[#F0F9FF] text-[#00668A] border border-sky-200 text-sm font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#00668A] transition-colors duration-200"
+              >
+                <OhisMark className="w-4 h-4" />
+                <span>Ask OHIS</span>
+              </button>
+            </div>
           </form>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs">
@@ -403,122 +426,198 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 3. SERVICE CATEGORIES — Promoted directly below search; Featured Services removed */}
+      {/* 3. SERVICE CATEGORIES */}
       <ServiceCategoriesSection />
 
-      {/* 4. HOW OHIS WORKS — Preserved 6-Step Connected Timeline with Smooth Scroll-Driven Progression */}
+      {/* 3B. FEATURED SERVICES — Highlighted popular offerings directly from live catalogue */}
+      {displayedFeatured.length > 0 && (
+        <section className="bg-[#F8FAFC] border-y border-slate-200/80 py-16 lg:py-20">
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
+            <Reveal>
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div className="max-w-2xl space-y-2">
+                  <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+                    Featured Services
+                  </p>
+                  <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B192C] leading-tight [text-wrap:balance]">
+                    Most requested digital tasks on OHIS Cyber Space.
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('catalogue')}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#00668A] hover:text-[#0B192C] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Explore full catalogue</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </Reveal>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+              {displayedFeatured.map((svc, idx) => {
+                const mode = resolveServiceProposalMode(svc, 'Standard', 1);
+                return (
+                  <Reveal key={svc.id} delayMs={idx * 55} className="flex">
+                    <article className="w-full rounded-2xl bg-white border border-slate-200/90 p-5 sm:p-6 flex flex-col justify-between gap-5 hover:border-[#00668A]/50 hover:shadow-[0_16px_34px_-24px_rgba(11,25,44,0.22)] transition-all duration-200">
+                      <div className="space-y-3.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F0F9FF] text-[#00668A] border border-sky-200/70">
+                            <ServiceIcon iconKey={svc.iconKey} className="w-5 h-5" />
+                          </span>
+                          <span className="text-xs font-medium text-slate-500 text-right">
+                            {mode}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          <h3 className="font-display text-xl font-bold text-[#0B192C] leading-snug">
+                            {svc.name}
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            {svc.category} · {svc.turnaround}
+                          </p>
+                          <p className="text-sm leading-relaxed text-slate-600 line-clamp-2 pt-1">
+                            {svc.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="pt-4 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                          <p className="text-[11px] font-medium text-slate-400">Starting from</p>
+                          <p className="font-display text-2xl font-bold text-[#0B192C] tabular-nums">
+                            {formatNaira(svc.basePrice)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => navigate('service-details', { serviceId: svc.id })}
+                            className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#0B192C] hover:bg-slate-100 transition-colors whitespace-nowrap"
+                          >
+                            Details
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigate('request', { serviceId: svc.id })}
+                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#00668A] transition-colors whitespace-nowrap"
+                          >
+                            <span>Request</span>
+                            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  </Reveal>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 4. HOW OHIS CYBER SPACE WORKS — Smooth Animated 6-Step Progression (Zero Scroll-Lock) */}
       <section
         id="how-it-works"
         ref={howSectionRef}
-        className="bg-white py-20 lg:py-0 lg:min-h-[168vh] motion-reduce:lg:min-h-0 motion-reduce:lg:py-24 relative"
+        className="bg-white py-20 lg:py-24 relative"
       >
-        <div className="lg:sticky lg:top-16 lg:min-h-[calc(100vh-4rem)] lg:flex lg:items-center motion-reduce:lg:static motion-reduce:lg:min-h-0">
-          <div className="w-full max-w-7xl mx-auto px-5 sm:px-8 lg:py-16">
-            <div className="max-w-2xl mb-14">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#00668A]">
-                How OHIS Cyber Space Works
-              </p>
-              <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#0F172A] leading-tight">
-                Six straightforward steps from request to finished delivery.
-              </h2>
-              <p className="mt-2 text-base text-slate-600">
-                A clear, trackable journey designed so you always know what happens next.
-              </p>
+        <div className="w-full max-w-7xl mx-auto px-5 sm:px-8">
+          <Reveal>
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
+              <div className="max-w-2xl">
+                <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+                  How OHIS Cyber Space Works
+                </p>
+                <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#0F172A] leading-tight [text-wrap:balance]">
+                  Six straightforward steps from request to finished delivery.
+                </h2>
+                <p className="mt-2 text-base text-slate-600">
+                  A clear, trackable journey designed so you always know what happens next. Hover or tap any step to inspect the flow.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('how-it-works')}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#00668A] hover:text-[#0B192C] hover:underline whitespace-nowrap shrink-0"
+              >
+                <span>Read full step-by-step guide</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </Reveal>
+
+          <div className="relative">
+            {/* Wide Desktop Animated Horizontal Connecting Track */}
+            <div
+              className="hidden xl:block absolute top-6 left-[8.333%] right-[8.333%] h-[2px] bg-slate-200 rounded-full overflow-hidden"
+              aria-hidden="true"
+            >
+              <div
+                className="h-full bg-gradient-to-r from-[#0B192C] via-[#00668A] to-[#38BDF8] origin-left transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                style={{
+                  transform: `scaleX(${
+                    howInView ? activeHowStep / (JOURNEY_STEPS.length - 1) : 0
+                  })`,
+                }}
+              />
             </div>
 
-            {/* Connected Stepper */}
-            <div className="relative">
-              {/* Desktop Horizontal Connecting Line */}
-              <div
-                className="hidden lg:block absolute top-6 left-[8.333%] right-[8.333%] h-[2px] bg-[#E0F2FE] overflow-hidden rounded-full"
-                aria-hidden="true"
-              >
-                <div
-                  ref={desktopLineFillRef}
-                  className="h-full w-full bg-gradient-to-r from-[#00668A] via-[#0284C7] to-[#38BDF8] origin-left will-change-transform"
-                  style={{ transform: 'scaleX(0)' }}
-                />
-              </div>
-
-              {/* Mobile/Tablet Vertical Connecting Line */}
-              <div
-                className="lg:hidden absolute top-6 bottom-6 left-6 w-[2px] bg-[#E0F2FE] overflow-hidden rounded-full"
-                aria-hidden="true"
-              >
-                <div
-                  ref={mobileLineFillRef}
-                  className="w-full h-full bg-gradient-to-b from-[#00668A] via-[#0284C7] to-[#38BDF8] origin-top will-change-transform"
-                  style={{ transform: 'scaleY(0)' }}
-                />
-              </div>
-
-              <ol
-                ref={timelineListRef}
-                className="grid grid-cols-1 lg:grid-cols-6 gap-8 lg:gap-5 relative"
-              >
-                {JOURNEY_STEPS.map((step, index) => {
-                  const StepIcon = step.Icon;
-                  const isActive = index === activeStepIndex;
-                  const isCompleted = index < activeStepIndex;
-
-                  return (
-                    <li
-                      key={step.number}
-                      className="flex lg:flex-col items-start lg:items-center lg:text-center gap-5 lg:gap-4"
+            <ol className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-5 sm:gap-6 xl:gap-4 relative">
+              {JOURNEY_STEPS.map((step, index) => {
+                const StepIcon = step.Icon;
+                const isReached = howInView && index <= activeHowStep;
+                const isCurrent = howInView && index === activeHowStep;
+                return (
+                  <li
+                    key={step.number}
+                    onMouseEnter={() => {
+                      setHowUserFocused(true);
+                      setActiveHowStep(index);
+                    }}
+                    onClick={() => {
+                      setHowUserFocused(true);
+                      setActiveHowStep(index);
+                    }}
+                    className={`cursor-pointer rounded-2xl p-3.5 sm:p-3 xl:-m-3 flex sm:flex-col items-start xl:items-center xl:text-center gap-4 transition-all duration-300 ${
+                      isCurrent ? 'bg-[#F6FAFD]' : 'hover:bg-slate-50/80'
+                    }`}
+                  >
+                    <div
+                      className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center shrink-0 border-2 transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                        isCurrent
+                          ? 'bg-[#0B192C] border-[#0B192C] text-white scale-110 shadow-[0_10px_24px_-8px_rgba(11,25,44,0.45)]'
+                          : isReached
+                          ? 'bg-[#00668A] border-[#00668A] text-white shadow-[0_6px_16px_-8px_rgba(0,102,138,0.4)]'
+                          : 'bg-white border-slate-300 text-slate-400'
+                      }`}
                     >
-                      {/* Milestone Node */}
-                      <div
-                        className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center shrink-0 border-2 transition-all duration-300 ease-out ${
-                          isActive
-                            ? 'bg-[#00668A] border-[#00668A] text-white scale-[1.08] ring-[6px] ring-[#38BDF8]/25 shadow-[0_10px_24px_-6px_rgba(0,102,138,0.52)]'
-                            : isCompleted
-                            ? 'bg-[#00668A] border-[#00668A] text-white shadow-[0_4px_12px_-4px_rgba(0,102,138,0.35)]'
-                            : 'bg-white border-[#7DD3FC] text-[#00668A]/75'
-                        }`}
-                      >
-                        <StepIcon className="w-5 h-5" aria-hidden="true" />
-                      </div>
+                      <StepIcon className="w-5 h-5" aria-hidden="true" />
+                    </div>
 
-                      <div
-                        className={`space-y-1.5 pt-0.5 lg:pt-1 transition-all duration-300 ease-out ${
-                          isActive
-                            ? 'opacity-100 lg:-translate-y-0.5'
-                            : isCompleted
-                            ? 'opacity-95'
-                            : 'opacity-55'
+                    <div className="space-y-1.5 pt-0.5 xl:pt-1 min-w-0">
+                      <p
+                        className={`font-mono text-[11px] font-semibold tracking-wider transition-colors duration-300 ${
+                          isReached ? 'text-[#00668A]' : 'text-slate-400'
                         }`}
                       >
-                        <p
-                          className={`font-mono text-[11px] font-semibold tracking-wider transition-colors duration-300 ${
-                            isActive
-                              ? 'text-[#0284C7]'
-                              : isCompleted
-                              ? 'text-[#00668A]'
-                              : 'text-[#00668A]/70'
-                          }`}
-                        >
-                          STEP {step.number}
-                        </p>
-                        <h3
-                          className={`font-display text-lg font-bold leading-snug transition-colors duration-300 ${
-                            isActive ? 'text-[#00668A]' : 'text-[#0F172A]'
-                          }`}
-                        >
-                          {step.title}
-                        </h3>
-                        <p
-                          className={`text-sm leading-relaxed transition-colors duration-300 ${
-                            isActive ? 'text-slate-800' : 'text-slate-600'
-                          }`}
-                        >
-                          {step.description}
-                        </p>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
+                        Step {step.number}
+                      </p>
+                      <h3
+                        className={`font-display text-lg font-bold leading-snug transition-colors duration-300 ${
+                          isReached ? 'text-[#0B192C]' : 'text-slate-500'
+                        }`}
+                      >
+                        {step.title}
+                      </h3>
+                      <p className="text-sm leading-relaxed text-slate-600">
+                        {step.description}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         </div>
       </section>
@@ -573,6 +672,14 @@ export function HomePage() {
             <p className="text-base leading-relaxed text-slate-600 max-w-md pt-1">
               OHIS Cyber Space replaces crowded physical cyber cafés and scattered messaging threads with one structured digital workspace—so your documents, quotations, and deadlines stay completely under control.
             </p>
+            <button
+              type="button"
+              onClick={() => navigate('about')}
+              className="pt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#00668A] hover:underline"
+            >
+              <span>Learn more about OHIS Cyber Space</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
           </div>
 
           {/* Right Column — Airy Unboxed 2×2 Editorial Benefits (No Bulky Cards or Heavy Borders) */}
@@ -642,7 +749,7 @@ export function HomePage() {
           aria-hidden="true"
         />
 
-        <div className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-8 pt-60 pb-16 sm:pt-72 md:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-end">
+        <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-8 pt-48 pb-14 sm:pt-64 sm:pb-16 md:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-8 items-end">
           {/* Left Copy Column */}
           <div className="lg:col-span-6 max-w-xl space-y-6 lg:py-6">
             <div
@@ -691,8 +798,8 @@ export function HomePage() {
             >
               <button
                 type="button"
-                onClick={() => navigate('customer-dashboard')}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-[10px] bg-[#0B192C] text-white text-sm font-semibold whitespace-nowrap shadow-[0_10px_24px_-10px_rgba(11,25,44,0.45)] hover:bg-[#00668A] hover:-translate-y-0.5 transition-all duration-200"
+                onClick={() => openPortal()}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-[10px] bg-[#0B192C] text-white text-sm font-semibold whitespace-nowrap shadow-[0_10px_24px_-10px_rgba(11,25,44,0.45)] hover:bg-[#00668A] hover:-translate-y-0.5 transition-all duration-200"
               >
                 <span>Open Customer Portal</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -707,7 +814,7 @@ export function HomePage() {
               workspaceVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-5'
             }`}
           >
-            <div className="w-full max-w-[320px] rounded-2xl bg-white/93 backdrop-blur-md border border-sky-200/90 p-4 sm:p-5 shadow-[0_24px_54px_-18px_rgba(11,25,44,0.26)] ohis-gentle-float space-y-3.5">
+            <div className="w-full sm:max-w-[340px] rounded-2xl bg-white/93 backdrop-blur-md border border-sky-200/90 p-4 sm:p-5 shadow-[0_24px_54px_-18px_rgba(11,25,44,0.26)] ohis-gentle-float space-y-3.5">
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                 <div>
                   <p className="font-mono text-[11px] font-semibold text-[#00668A]">
@@ -754,7 +861,7 @@ export function HomePage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate('customer-dashboard')}
+                  onClick={() => openPortal()}
                   className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#F0F9FF] hover:bg-[#E0F2FE] px-3 py-2 border border-sky-200/80 text-[#00668A] font-semibold transition-colors"
                 >
                   <span className="inline-flex items-center gap-2 truncate">
@@ -795,7 +902,7 @@ export function HomePage() {
             </div>
           </Reveal>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7 items-stretch">
             {[
               {
                 quote:
@@ -878,11 +985,11 @@ export function HomePage() {
                 <div className="pt-1">
                   <button
                     type="button"
-                    onClick={() => navigate('messaging')}
+                    onClick={() => openContactSupport({ topic: 'General Service Enquiry' })}
                     className="inline-flex items-center gap-2 text-sm font-semibold text-[#00668A] hover:text-[#0B192C] transition-colors group"
                   >
                     <MessageSquare className="w-4 h-4" aria-hidden="true" />
-                    <span>Message Support</span>
+                    <span>Contact Support</span>
                     <ArrowRight
                       className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1"
                       aria-hidden="true"
@@ -900,8 +1007,8 @@ export function HomePage() {
                       key={item.q}
                       className={`rounded-xl border transition-all duration-300 ${
                         isOpen
-                          ? 'bg-[#F0F9FF] border-[#7DD3FC] border-l-[3px] border-l-[#0284C7] shadow-[0_10px_28px_-18px_rgba(0,102,138,0.24)]'
-                          : 'bg-white border-slate-200/90 hover:border-[#BAE6FD] hover:bg-[#F8FCFF]'
+                          ? 'bg-[#F4F9FD] border-[#7DD3FC] shadow-[0_10px_28px_-20px_rgba(0,102,138,0.22)]'
+                          : 'bg-white border-slate-200/90 hover:border-slate-300 hover:bg-[#FAFBFD]'
                       }`}
                     >
                       <button
@@ -952,46 +1059,17 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 9. FINAL CLOSING CTA BAND */}
-      <section className="bg-gradient-to-br from-[#0B192C] via-[#0F243F] to-[#004A66] text-white py-18 lg:py-22 relative overflow-hidden">
-        <div
-          className="pointer-events-none absolute -top-24 right-0 w-[420px] h-[420px] rounded-full opacity-20 blur-3xl"
-          style={{ background: 'radial-gradient(circle, #38BDF8 0%, transparent 70%)' }}
-          aria-hidden="true"
-        />
-        <Reveal>
-          <div className="max-w-7xl mx-auto px-5 sm:px-8 relative flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8">
-            <div className="max-w-2xl space-y-2.5">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#38BDF8]">
-                Get Started Today
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-tight leading-tight">
-                Ready to hand off your next digital task?
-              </h2>
-              <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                Submit a structured request in minutes and follow every milestone cleanly from your OHIS Cyber Space workspace.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => navigate('request')}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-[10px] bg-[#38BDF8] text-[#0B192C] text-sm font-bold whitespace-nowrap hover:bg-sky-300 transition-colors"
-              >
-                <span>Submit a Request</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('catalogue')}
-                className="inline-flex items-center justify-center px-6 py-3.5 rounded-[10px] border border-white/25 text-white text-sm font-semibold whitespace-nowrap hover:border-[#38BDF8] hover:text-[#38BDF8] transition-colors"
-              >
-                Browse Catalogue
-              </button>
-            </div>
-          </div>
-        </Reveal>
-      </section>
+      {/* 9. FINAL CLOSING CTA BAND — Architectural Editorial Frame */}
+      <EditorialCtaBand
+        eyebrow="Get Started Today"
+        headline="Ready to hand off your next digital task?"
+        description="Submit a structured request in minutes—or describe what you need to OHIS—and follow every milestone cleanly from your personal OHIS Cyber Space portal."
+        primaryLabel="Submit a Request"
+        onPrimaryClick={() => navigate('request')}
+        secondaryLabel="Browse Catalogue"
+        onSecondaryClick={() => navigate('catalogue')}
+        secondaryIcon="arrow"
+      />
     </PublicLayout>
   );
 }

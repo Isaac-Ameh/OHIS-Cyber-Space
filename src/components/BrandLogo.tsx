@@ -1,0 +1,121 @@
+import { useEffect, useState } from 'react';
+import { useApp } from '../context/AppContext';
+
+interface BrandLogoProps {
+  surface?: 'light' | 'dark';
+  size?: 'sm' | 'md' | 'lg';
+  subtitle?: string;
+  previewSrc?: string | null;
+}
+
+/**
+ * Responsive brand identity component for OHIS Cyber Space.
+ * Automatically displays the owner-uploaded custom logo across all screens
+ * (with smart contrast framing on dark surfaces) and falls back cleanly
+ * to the default architectural wordmark if no custom logo is uploaded.
+ */
+export function BrandLogo({
+  surface = 'light',
+  size = 'md',
+  subtitle,
+  previewSrc,
+}: BrandLogoProps) {
+  const { brandLogoUrl } = useApp();
+  const activeUrl = previewSrc !== undefined ? previewSrc : brandLogoUrl;
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [activeUrl]);
+
+  const showCustomImage = Boolean(activeUrl && !imgFailed);
+
+  const imgHeightClass =
+    size === 'sm'
+      ? 'h-6 sm:h-7 max-w-[110px] sm:max-w-[140px]'
+      : size === 'lg'
+      ? 'h-9 sm:h-10 max-w-[165px] sm:max-w-[205px]'
+      : 'h-7 sm:h-8 lg:h-9 max-w-[125px] sm:max-w-[165px]';
+
+  if (showCustomImage && activeUrl) {
+    return (
+      <span className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
+        <span
+          className={`inline-flex items-center justify-center rounded-lg overflow-hidden shrink-0 ${
+            surface === 'dark' ? 'bg-white/95 px-2 py-1 shadow-xs' : ''
+          }`}
+        >
+          <img
+            src={activeUrl}
+            alt="OHIS Cyber Space"
+            onError={() => setImgFailed(true)}
+            className={`${imgHeightClass} w-auto object-contain block`}
+          />
+        </span>
+        {subtitle && (
+          <span
+            className={`text-[11px] font-semibold leading-none whitespace-nowrap ${
+              surface === 'dark' ? 'text-[#7DD3FC]' : 'text-[#00668A]'
+            }`}
+          >
+            {subtitle}
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  // Crisp default OHIS Cyber Space architectural lockup
+  const markSizeClass =
+    size === 'sm'
+      ? 'w-7 h-7 text-sm'
+      : size === 'lg'
+      ? 'w-9 h-9 text-base'
+      : 'w-7 h-7 sm:w-8 sm:h-8 text-sm sm:text-base';
+
+  const wordmarkSizeClass =
+    size === 'sm'
+      ? 'text-sm sm:text-base'
+      : size === 'lg'
+      ? 'text-xl sm:text-2xl'
+      : 'text-base sm:text-lg lg:text-xl';
+
+  return (
+    <span className="inline-flex items-center gap-2 sm:gap-2.5 text-left whitespace-nowrap shrink-0">
+      <span
+        className={`inline-flex items-center justify-center ${markSizeClass} rounded-lg font-display font-bold tracking-tight shrink-0 transition-colors ${
+          surface === 'dark'
+            ? 'bg-white text-[#09111E] group-hover:bg-[#38BDF8]'
+            : 'bg-[#0B192C] text-[#38BDF8] group-hover:bg-[#00668A] group-hover:text-white'
+        }`}
+      >
+        O
+      </span>
+      <span className="flex flex-col leading-none">
+        <span
+          className={`font-display ${wordmarkSizeClass} font-bold tracking-tight whitespace-nowrap ${
+            surface === 'dark' ? 'text-white' : 'text-[#0F172A]'
+          }`}
+        >
+          OHIS{' '}
+          <span
+            className={`font-medium ${
+              surface === 'dark' ? 'text-slate-300' : 'text-[#00668A]'
+            }`}
+          >
+            Cyber Space
+          </span>
+        </span>
+        {subtitle && (
+          <span
+            className={`text-[11px] font-medium mt-1 leading-none ${
+              surface === 'dark' ? 'text-[#7DD3FC]' : 'text-[#00668A]'
+            }`}
+          >
+            {subtitle}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}

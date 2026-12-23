@@ -1,21 +1,40 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Paperclip, Send, UserPlus } from 'lucide-react';
+import { ArrowLeft, Paperclip, Phone, Send, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { buildWhatsAppSupportUrl } from '../data/pricing';
 import { PortalLayout } from '../components/PortalLayout';
 
 export function MessagingPage() {
   const {
-    threads,
+    threads: allThreads,
     selectedThreadId,
+    isLiveBackend,
+    currentUserProfile,
     navigate,
+    openContactSupport,
     sendMessage,
+    uploadOrderFile,
     escalateToOwner,
     showToast,
   } = useApp();
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
+  const [mobileShowList, setMobileShowList] = useState<boolean>(!selectedThreadId);
   const [attachmentName, setAttachmentName] = useState<string | undefined>(undefined);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const attachRef = useRef<HTMLInputElement>(null);
+
+  const threads = useMemo(
+    () =>
+      isLiveBackend
+        ? currentUserProfile
+          ? allThreads.filter(
+              (t) => !t.customerId || t.customerId === currentUserProfile.clerkUserId
+            )
+          : []
+        : allThreads,
+    [allThreads, isLiveBackend, currentUserProfile]
+  );
 
   const filteredThreads = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -31,33 +50,53 @@ export function MessagingPage() {
   const activeThread =
     threads.find((t) => t.id === selectedThreadId) ?? filteredThreads[0] ?? threads[0];
 
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeThread || (!draft.trim() && !attachmentName)) return;
-    sendMessage(
+    if (activeThread.orderId && attachmentFile && attachmentName) {
+      const sizeKb = Math.max(1, Math.round(attachmentFile.size / 1024));
+      await uploadOrderFile(
+        activeThread.orderId,
+        {
+          id: `file-msg-${Date.now()}`,
+          name: attachmentName,
+          sizeLabel: sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`,
+          uploadedBy: 'customer',
+          kind: 'input',
+          uploadedAt: 'Just now',
+        },
+        attachmentFile
+      );
+    }
+    await sendMessage(
       activeThread.id,
       draft.trim() || `Attached file: ${attachmentName}`,
       attachmentName
     );
     setDraft('');
     setAttachmentName(undefined);
+    setAttachmentFile(null);
   };
 
   return (
     <PortalLayout title="Messages & Order Support">
-      <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[600px]">
+      <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[520px] md:min-h-[600px]">
         {/* Threads List */}
-        <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-outline-variant flex flex-col">
+        <div
+          className={`md:col-span-4 border-b md:border-b-0 md:border-r border-outline-variant flex-col ${
+            mobileShowList || !activeThread ? 'flex' : 'hidden md:flex'
+          }`}
+        >
           <div className="p-4 border-b border-outline-variant">
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search conversations..."
-              className="w-full px-3.5 py-2 rounded-[10px] bg-surface-container-low border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
+              className="w-full px-3.5 py-2.5 sm:py-2 rounded-[10px] bg-surface-container-low border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
             />
           </div>
-          <div className="divide-y divide-surface-variant overflow-y-auto">
+          <div className="divide-y divide-surface-variant overflow-y-auto flex-1 max-h-[420px] md:max-h-none">
             {filteredThreads.map((thread) => {
               const active = thread.id === activeThread?.id;
               const lastMsg = thread.messages[thread.messages.length - 1];
@@ -65,7 +104,10 @@ export function MessagingPage() {
                 <button
                   key={thread.id}
                   type="button"
-                  onClick={() => navigate('messaging', { threadId: thread.id })}
+                  onClick={() => {
+                    navigate('messaging', { threadId: thread.id });
+                    setMobileShowList(false);
+                  }}
                   className={`w-full text-left p-4 flex flex-col gap-1 transition-colors ${
                     active ? 'bg-surface-container' : 'hover:bg-surface-container-low'
                   }`}
@@ -90,21 +132,49 @@ export function MessagingPage() {
               );
             })}
           </div>
+          <div className="p-3.5 border-t border-outline-variant bg-surface-container-low flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-on-surface-variant">Need urgent help?</span>
+            <a
+              href={buildWhatsAppSupportUrl(
+                'Hello OHIS Cyber Space, I need assistance regarding my order or enquiry.'
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+            >
+              <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>WhatsApp 0911 338 0413</span>
+            </a>
+          </div>
         </div>
 
         {/* Active Conversation */}
         {activeThread ? (
-          <div className="md:col-span-8 flex flex-col justify-between min-h-[480px]">
+          <div
+            className={`md:col-span-8 flex-col justify-between min-h-[460px] md:min-h-[480px] ${
+              mobileShowList ? 'hidden md:flex' : 'flex'
+            }`}
+          >
             <div className="p-4 sm:p-5 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-on-surface truncate">
-                  {activeThread.orderId
-                    ? `Order ${activeThread.orderId} · ${activeThread.title}`
-                    : activeThread.title}
-                </h2>
-                <p className="text-xs text-on-surface-variant">{activeThread.subtitle}</p>
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileShowList(true)}
+                  aria-label="Back to conversations"
+                  className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-outline-variant text-on-surface shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-on-surface truncate">
+                    {activeThread.orderId
+                      ? `Order ${activeThread.orderId} · ${activeThread.title}`
+                      : activeThread.title}
+                  </h2>
+                  <p className="text-xs text-on-surface-variant truncate">{activeThread.subtitle}</p>
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {activeThread.isAiThread && (
                   <button
                     type="button"
@@ -133,13 +203,13 @@ export function MessagingPage() {
               </div>
             </div>
 
-            <div className="flex-1 p-5 flex flex-col gap-4 overflow-y-auto bg-surface-container-low max-h-[440px]">
+            <div className="flex-1 p-4 sm:p-5 flex flex-col gap-3.5 sm:gap-4 overflow-y-auto bg-surface-container-low max-h-[56dvh] md:max-h-[440px]">
               {activeThread.messages.map((msg) => {
                 const isCustomer = msg.sender === 'customer';
                 return (
                   <div
                     key={msg.id}
-                    className={`max-w-md rounded-xl p-3.5 flex flex-col gap-1 ${
+                    className={`max-w-[88%] sm:max-w-md rounded-xl p-3.5 flex flex-col gap-1 ${
                       isCustomer
                         ? 'self-end bg-primary text-on-primary'
                         : 'self-start bg-surface-container-lowest border border-outline-variant text-on-surface'
@@ -174,7 +244,7 @@ export function MessagingPage() {
 
             <form
               onSubmit={handleSend}
-              className="p-4 border-t border-outline-variant bg-surface flex items-center gap-3"
+              className="p-3 sm:p-4 border-t border-outline-variant bg-surface flex items-center gap-2 sm:gap-3"
             >
               <input
                 ref={attachRef}
@@ -184,6 +254,7 @@ export function MessagingPage() {
                   const file = e.target.files?.[0];
                   if (file) {
                     setAttachmentName(file.name);
+                    setAttachmentFile(file);
                     showToast(`Attached ${file.name}.`, 'info');
                   }
                   e.target.value = '';
@@ -206,20 +277,35 @@ export function MessagingPage() {
                     ? `Attached ${attachmentName} — add a note...`
                     : 'Write a message about this order...'
                 }
-                className="flex-1 min-w-0 px-4 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
+                className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
               />
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
               >
-                <span>Send</span>
+                <span className="hidden sm:inline">Send</span>
                 <Send className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
           </div>
         ) : (
-          <div className="md:col-span-8 flex items-center justify-center p-10 text-sm text-on-surface-variant">
-            Select a conversation to view messages.
+          <div className="md:col-span-8 flex flex-col items-center justify-center p-10 text-center gap-3">
+            <p className="text-sm font-semibold text-on-surface">
+              {threads.length === 0
+                ? 'You have no order conversations yet'
+                : 'Select a conversation to view messages'}
+            </p>
+            <p className="text-xs text-on-surface-variant max-w-sm">
+              Order message threads appear automatically when you submit a request, or you can reach
+              our human specialists directly anytime.
+            </p>
+            <button
+              type="button"
+              onClick={() => openContactSupport({ topic: 'Customer Portal Support' })}
+              className="mt-1 px-4 py-2 rounded-[10px] bg-primary text-on-primary text-xs font-semibold hover:opacity-90 transition-opacity"
+            >
+              Contact Human Support
+            </button>
           </div>
         )}
       </div>

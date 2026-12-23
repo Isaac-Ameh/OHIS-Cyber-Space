@@ -31,6 +31,13 @@ export interface ServiceFormPayload {
   basePrice: number;
   expressFee: number;
   expressLabel: string;
+  perPagePrice: number;
+  complexSurcharge: number;
+  approvalRequired: boolean;
+  allowDeposit: boolean;
+  depositPercent: number;
+  includedRevisions: number;
+  revisionPolicy: string;
   description: string;
   included: { title: string; detail: string }[];
   requiredDocs: string[];
@@ -71,6 +78,30 @@ export function ServiceEditorModal({
   const [turnaround, setTurnaround] = useState(initialService?.turnaround ?? '24h Turnaround');
   const [turnaroundHours, setTurnaroundHours] = useState(
     String(initialService?.turnaroundHours ?? 24)
+  );
+  const [perPagePrice, setPerPagePrice] = useState(
+    String(initialService?.perPagePrice ?? (initialService?.quoteMode === 'Per-Page' ? 150 : 0))
+  );
+  const [complexSurcharge, setComplexSurcharge] = useState(
+    String(initialService?.complexSurcharge ?? 2000)
+  );
+  const [approvalRequired, setApprovalRequired] = useState(
+    Boolean(initialService?.approvalRequired)
+  );
+  const [allowDeposit, setAllowDeposit] = useState(
+    initialService?.allowDeposit !== undefined
+      ? Boolean(initialService.allowDeposit)
+      : (initialService?.basePrice ?? 5000) >= 10000
+  );
+  const [depositPercent, setDepositPercent] = useState(
+    String(initialService?.depositPercent ?? 50)
+  );
+  const [includedRevisions, setIncludedRevisions] = useState(
+    String(initialService?.includedRevisions ?? 2)
+  );
+  const [revisionPolicy, setRevisionPolicy] = useState(
+    initialService?.revisionPolicy ??
+      'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.'
   );
   const [description, setDescription] = useState(initialService?.description ?? '');
   const [iconKey, setIconKey] = useState<ServiceIconKey>(
@@ -150,6 +181,16 @@ export function ServiceEditorModal({
     const parsedBase = Number(basePrice.replace(/[^0-9]/g, ''));
     const parsedExpress = Number(expressFee.replace(/[^0-9]/g, '')) || 0;
     const parsedHours = Math.max(1, Number(turnaroundHours.replace(/[^0-9]/g, '')) || 24);
+    const parsedPerPage = Math.max(0, Number(perPagePrice.replace(/[^0-9]/g, '')) || 0);
+    const parsedComplex = Math.max(0, Number(complexSurcharge.replace(/[^0-9]/g, '')) || 0);
+    const parsedDepositPct = Math.min(
+      90,
+      Math.max(10, Number(depositPercent.replace(/[^0-9]/g, '')) || 50)
+    );
+    const parsedRevisions = Math.min(
+      10,
+      Math.max(0, Number(includedRevisions.replace(/[^0-9]/g, '')) || 0)
+    );
 
     if (trimmedName.length < 2) {
       setError('Please enter a service name (at least 2 characters).');
@@ -184,6 +225,15 @@ export function ServiceEditorModal({
         basePrice: parsedBase,
         expressFee: parsedExpress,
         expressLabel: expressLabel.trim() || 'Express Priority Delivery',
+        perPagePrice: parsedPerPage,
+        complexSurcharge: parsedComplex,
+        approvalRequired,
+        allowDeposit,
+        depositPercent: parsedDepositPct,
+        includedRevisions: parsedRevisions,
+        revisionPolicy:
+          revisionPolicy.trim() ||
+          `Includes up to ${parsedRevisions} round${parsedRevisions === 1 ? '' : 's'} of reasonable adjustments aligned to your original brief.`,
         description:
           description.trim() ||
           `Fast, professionally handled ${trimmedName.toLowerCase()} delivered directly in your OHIS Cyber Space portal.`,
@@ -368,6 +418,109 @@ export function ServiceEditorModal({
                 />
               </label>
             </div>
+          </div>
+
+          {/* Section 2B: Quotation Rules, Deposits & Revision Policy */}
+          <div className="pt-4 border-t border-slate-200 space-y-4">
+            <div>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C]">
+                Quotation Rules, Deposits &amp; Revisions
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Controls how OHIS calculates quotes, whether deposits are allowed, and customer revision limits.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-[#0B192C]">Per-Page Rate (₦)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={perPagePrice}
+                  onChange={(e) => setPerPagePrice(e.target.value)}
+                  className="px-3 py-2 rounded-[10px] border border-slate-300 font-mono text-sm tabular-nums text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-[#0B192C]">Complex Surcharge (₦)</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={complexSurcharge}
+                  onChange={(e) => setComplexSurcharge(e.target.value)}
+                  className="px-3 py-2 rounded-[10px] border border-slate-300 font-mono text-sm tabular-nums text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-[#0B192C]">Included Revisions</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={includedRevisions}
+                  onChange={(e) => setIncludedRevisions(e.target.value)}
+                  className="px-3 py-2 rounded-[10px] border border-slate-300 font-mono text-sm tabular-nums text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FBFE] border border-slate-200 cursor-pointer text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={approvalRequired}
+                  onChange={(e) => setApprovalRequired(e.target.checked)}
+                  className="accent-[#00668A] w-4 h-4 rounded mt-0.5 shrink-0"
+                />
+                <span>
+                  <strong className="text-[#0B192C] block">Require Owner Approval</strong>
+                  Hold estimated quote for owner verification before payment opens.
+                </span>
+              </label>
+
+              <div className="p-3 rounded-xl bg-[#F8FBFE] border border-slate-200 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={allowDeposit}
+                    onChange={(e) => setAllowDeposit(e.target.checked)}
+                    className="accent-[#00668A] w-4 h-4 rounded mt-0.5 shrink-0"
+                  />
+                  <span>
+                    <strong className="text-[#0B192C] block">Allow Partial Deposit</strong>
+                    Let customers start work with an upfront percentage deposit.
+                  </span>
+                </label>
+                {allowDeposit && (
+                  <label className="flex items-center gap-2 pl-6 text-xs text-slate-600">
+                    <span>Deposit %:</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={90}
+                      step={5}
+                      value={depositPercent}
+                      onChange={(e) => setDepositPercent(e.target.value)}
+                      className="w-20 px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-mono text-xs tabular-nums text-[#0B192C]"
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-[#0B192C]">Revision Policy Terms</span>
+              <input
+                type="text"
+                value={revisionPolicy}
+                onChange={(e) => setRevisionPolicy(e.target.value)}
+                placeholder="e.g. Includes up to 2 rounds of adjustments aligned to your original brief."
+                className="px-3.5 py-2 rounded-[10px] border border-slate-300 text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+            </label>
           </div>
 
           {/* Section 3: Description & Icon */}

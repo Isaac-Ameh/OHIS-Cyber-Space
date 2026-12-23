@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { UserButton } from '@clerk/clerk-react';
+import { UserButton } from '@clerk/react';
 import { ArrowUpRight, Mail, Menu, Phone, ShieldCheck, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
+import { BrandLogo } from './BrandLogo';
 
 export function PublicHeader() {
-  const { route, navigate } = useApp();
+  const { route, navigate, openPortal, isAdminUser } = useApp();
   const { clerkConfigured, isSignedIn, openSignIn } = useAppAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -20,15 +21,17 @@ export function PublicHeader() {
     },
     {
       label: 'How It Works',
+      active: route === 'how-it-works',
       action: () => {
-        navigate('home', { hashAnchor: 'how-it-works' });
+        navigate('how-it-works');
         setMobileOpen(false);
       },
     },
     {
       label: 'About',
+      active: route === 'about',
       action: () => {
-        navigate('home', { hashAnchor: 'about-ohis' });
+        navigate('about');
         setMobileOpen(false);
       },
     },
@@ -40,9 +43,10 @@ export function PublicHeader() {
       },
     },
     {
-      label: 'Portal',
+      label: isAdminUser ? 'Admin Portal' : 'Portal',
+      active: route === 'admin-dashboard' || route === 'customer-dashboard',
       action: () => {
-        navigate('customer-dashboard');
+        openPortal();
         setMobileOpen(false);
       },
     },
@@ -50,23 +54,18 @@ export function PublicHeader() {
 
   return (
     <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80 transition-colors">
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Clean Brand Lockup */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 sm:gap-6 lg:gap-8">
+        {/* Zone 1: Clean Responsive Brand Lockup */}
         <button
           type="button"
           onClick={() => navigate('home')}
-          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
+          className="flex items-center text-left whitespace-nowrap shrink-0 min-w-0 group"
         >
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B192C] text-[#38BDF8] font-display font-bold text-base tracking-tight transition-colors group-hover:bg-[#00668A] group-hover:text-white">
-            O
-          </span>
-          <span className="font-display text-xl font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0">
-            OHIS <span className="font-medium text-[#00668A]">Cyber Space</span>
-          </span>
+          <BrandLogo surface="light" size="md" />
         </button>
 
-        {/* Zone 2: Five Single-Line Navigation Links */}
-        <nav aria-label="Primary" className="hidden md:flex items-center gap-8">
+        {/* Zone 2: Five Single-Line Navigation Links (Laptops & Desktops) */}
+        <nav aria-label="Primary" className="hidden lg:flex items-center gap-6 xl:gap-8">
           {navItems.map((item) => (
             <button
               key={item.label}
@@ -84,7 +83,7 @@ export function PublicHeader() {
         </nav>
 
         {/* Zone 3: Primary Action & Account */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {clerkConfigured && !isSignedIn && (
             <button
               type="button"
@@ -97,7 +96,7 @@ export function PublicHeader() {
           <button
             type="button"
             onClick={() => navigate('request')}
-            className="hidden sm:inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(11,25,44,0.12)] hover:bg-[#00516E] transition-colors"
+            className="hidden sm:inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(11,25,44,0.12)] hover:bg-[#00516E] transition-colors"
           >
             <span>Start Request</span>
             <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
@@ -110,27 +109,38 @@ export function PublicHeader() {
           <button
             type="button"
             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-[10px] border border-slate-200 text-[#0F172A] hover:bg-slate-50 transition-colors"
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-[10px] border border-slate-200 text-[#0F172A] hover:bg-slate-50 transition-colors shrink-0"
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Menu */}
+      {/* Mobile & Tablet Menu Drawer */}
       {mobileOpen && (
-        <div className="md:hidden border-t border-slate-200 bg-white px-5 py-4 flex flex-col gap-1.5 shadow-lg">
+        <div className="lg:hidden border-t border-slate-200 bg-white px-4 sm:px-6 py-4 flex flex-col gap-1.5 shadow-lg max-h-[calc(100dvh-4rem)] overflow-y-auto">
           {navItems.map((item) => (
             <button
               key={item.label}
               type="button"
               onClick={item.action}
-              className="text-left px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-[#F0F9FF] hover:text-[#00668A] transition-colors"
+              className={`text-left px-3.5 py-3 rounded-lg text-sm font-medium transition-colors ${
+                item.active
+                  ? 'bg-[#F0F9FF] text-[#00668A] font-semibold'
+                  : 'text-slate-700 hover:bg-[#F0F9FF] hover:text-[#00668A]'
+              }`}
             >
               {item.label}
             </button>
           ))}
+          {clerkConfigured && isSignedIn && (
+            <div className="sm:hidden mt-2 pt-3 border-t border-slate-100 flex items-center justify-between px-3">
+              <span className="text-xs font-semibold text-slate-600">Account</span>
+              <UserButton />
+            </div>
+          )}
           {clerkConfigured && !isSignedIn && (
             <button
               type="button"
@@ -138,7 +148,7 @@ export function PublicHeader() {
                 setMobileOpen(false);
                 openSignIn();
               }}
-              className="mt-1 inline-flex items-center justify-center px-4 py-2.5 rounded-[10px] border border-slate-200 text-[#0B192C] text-sm font-semibold"
+              className="sm:hidden mt-1 inline-flex items-center justify-center px-4 py-3 rounded-[10px] border border-slate-200 text-[#0B192C] text-sm font-semibold"
             >
               Sign In
             </button>
@@ -149,7 +159,7 @@ export function PublicHeader() {
               navigate('request');
               setMobileOpen(false);
             }}
-            className="mt-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold"
+            className="sm:hidden mt-2 inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold"
           >
             <span>Start Request</span>
             <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
@@ -161,47 +171,63 @@ export function PublicHeader() {
 }
 
 export function PublicFooter() {
-  const { navigate, categories } = useApp();
+  const { navigate, openPortal, openContactSupport, isAdminUser, categories } = useApp();
   const activeCategories = categories.filter((c) => c.isActive !== false);
 
   return (
-    <footer className="bg-[#0B192C] text-slate-300 border-t border-slate-800/80">
+    <footer className="bg-[#09111E] text-slate-300 border-t border-slate-800/90">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 pt-16 pb-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-8">
-          {/* Column 1: Brand & Business Overview */}
-          <div className="lg:col-span-4 space-y-4 pr-2">
+        {/* Top Brand & Direct Action Strip */}
+        <div className="pb-12 mb-12 border-b border-white/10 flex flex-col lg:flex-row lg:items-end justify-between gap-8">
+          <div className="space-y-3.5 max-w-md">
             <button
               type="button"
               onClick={() => navigate('home')}
-              className="inline-flex items-center gap-2.5 text-left"
+              className="inline-flex items-center text-left group"
             >
-              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#38BDF8] text-[#0B192C] font-display font-bold text-base">
-                O
-              </span>
-              <span className="font-display text-xl font-bold tracking-tight text-white">
-                OHIS Cyber Space
-              </span>
+              <BrandLogo surface="dark" size="lg" />
             </button>
-            <p className="text-sm leading-relaxed text-slate-400 max-w-sm">
-              Your Online Cyber Café — Study. Work. Achieve. Dependable online registrations, career documents, academic formatting, graphic design, and technology assistance handled from one organised workspace.
+            <p className="text-sm leading-relaxed text-slate-400">
+              Your Online Cyber Café — Study. Work. Achieve. Online registrations, career documents,
+              academic formatting, design, and technical services handled privately from one
+              organised workspace.
             </p>
-            <div className="pt-2 inline-flex items-center gap-2 text-xs text-slate-400">
-              <ShieldCheck className="w-4 h-4 text-[#38BDF8] shrink-0" aria-hidden="true" />
-              <span>Private file handling · Paystack verified payments</span>
-            </div>
           </div>
 
-          {/* Column 2: Quick Navigation */}
-          <div className="lg:col-span-2 space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-white">
-              Quick Links
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('request')}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-[10px] bg-white text-[#09111E] text-sm font-semibold hover:bg-slate-100 transition-colors whitespace-nowrap"
+            >
+              <span>Start a Request</span>
+              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <a
+              href="https://wa.me/2349113380413?text=Hello%20OHIS%20Cyber%20Space%2C%20I%20need%20help%20with%20a%20digital%20service."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2.5 rounded-[10px] border border-white/15 bg-white/[0.03] text-slate-200 text-sm font-semibold hover:border-white/35 hover:bg-white/[0.07] transition-colors whitespace-nowrap"
+            >
+              <Phone className="w-4 h-4 text-[#7DD3FC]" aria-hidden="true" />
+              <span>WhatsApp 0911 338 0413</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Navigation Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-10 lg:gap-8">
+          {/* Column 1: Explore */}
+          <div className="lg:col-span-3 space-y-4">
+            <h3 className="text-xs font-semibold tracking-[0.14em] text-slate-400">
+              Explore
             </h3>
             <ul className="space-y-2.5 text-sm">
               <li>
                 <button
                   type="button"
                   onClick={() => navigate('home')}
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors"
+                  className="text-slate-200 hover:text-white transition-colors"
                 >
                   Home
                 </button>
@@ -210,7 +236,7 @@ export function PublicFooter() {
                 <button
                   type="button"
                   onClick={() => navigate('catalogue')}
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors"
+                  className="text-slate-200 hover:text-white transition-colors"
                 >
                   Service Catalogue
                 </button>
@@ -218,54 +244,45 @@ export function PublicFooter() {
               <li>
                 <button
                   type="button"
-                  onClick={() => navigate('home', { hashAnchor: 'how-it-works' })}
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors"
+                  onClick={() => navigate('how-it-works')}
+                  className="text-slate-200 hover:text-white transition-colors"
                 >
-                  How OHIS Cyber Space Works
+                  How It Works
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => navigate('home', { hashAnchor: 'about-ohis' })}
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors"
+                  onClick={() => navigate('about')}
+                  className="text-slate-200 hover:text-white transition-colors"
                 >
-                  Why Choose OHIS Cyber Space
+                  About OHIS Cyber Space
                 </button>
               </li>
               <li>
                 <button
                   type="button"
                   onClick={() => navigate('home', { hashAnchor: 'faq' })}
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors"
+                  className="text-slate-200 hover:text-white transition-colors"
                 >
-                  FAQ
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => navigate('customer-dashboard')}
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors"
-                >
-                  Customer Portal
+                  Frequently Asked Questions
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Column 3: Service Categories */}
-          <div className="lg:col-span-3 space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-white">
+          {/* Column 2: Service Categories */}
+          <div className="lg:col-span-4 space-y-4">
+            <h3 className="text-xs font-semibold tracking-[0.14em] text-slate-400">
               Service Categories
             </h3>
-            <ul className="space-y-2.5 text-sm">
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
               {activeCategories.map((cat) => (
                 <li key={cat.id || cat.name}>
                   <button
                     type="button"
                     onClick={() => navigate('catalogue', { category: cat.name, searchQuery: '' })}
-                    className="text-left text-slate-300 hover:text-[#38BDF8] transition-colors"
+                    className="text-left text-slate-200 hover:text-white transition-colors"
                   >
                     {cat.name}
                   </button>
@@ -274,51 +291,83 @@ export function PublicFooter() {
             </ul>
           </div>
 
-          {/* Column 4: Verified Contact & Support */}
+          {/* Column 3: Portal & Policies */}
+          <div className="lg:col-span-2 space-y-4">
+            <h3 className="text-xs font-semibold tracking-[0.14em] text-slate-400">
+              Client Access
+            </h3>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openPortal()}
+                  className="text-slate-200 hover:text-white transition-colors"
+                >
+                  {isAdminUser ? 'Admin Portal' : 'Customer Portal'}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('order-tracking')}
+                  className="text-slate-200 hover:text-white transition-colors"
+                >
+                  Track an Order
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactSupport()}
+                  className="text-slate-200 hover:text-white transition-colors"
+                >
+                  Contact Support
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('policies')}
+                  className="text-slate-200 hover:text-white transition-colors"
+                >
+                  Policies &amp; Terms
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* Column 4: Verified Contact Details */}
           <div className="lg:col-span-3 space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-white">
-              Contact &amp; Support
+            <h3 className="text-xs font-semibold tracking-[0.14em] text-slate-400">
+              Verified Channels
             </h3>
             <div className="space-y-3 text-sm">
               <div className="flex items-start gap-2.5">
-                <Phone className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" aria-hidden="true" />
+                <Phone className="w-4 h-4 text-[#7DD3FC] shrink-0 mt-0.5" aria-hidden="true" />
                 <div className="space-y-1 font-mono text-[13px] text-slate-200 tabular-nums">
                   <p>0911 338 0413</p>
                   <p>0903 979 9238</p>
                 </div>
               </div>
               <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-[#38BDF8] shrink-0" aria-hidden="true" />
+                <Mail className="w-4 h-4 text-[#7DD3FC] shrink-0" aria-hidden="true" />
                 <a
                   href="mailto:support@ohiscyberspace.com"
-                  className="text-slate-300 hover:text-[#38BDF8] transition-colors break-all"
+                  className="text-slate-200 hover:text-white transition-colors break-all"
                 >
                   support@ohiscyberspace.com
                 </a>
               </div>
-            </div>
-
-            <div className="pt-3 border-t border-white/10 space-y-2 text-sm">
-              <button
-                type="button"
-                onClick={() => navigate('order-tracking')}
-                className="block text-slate-300 hover:text-[#38BDF8] transition-colors"
-              >
-                Track an Existing Order
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('messaging')}
-                className="block text-slate-300 hover:text-[#38BDF8] transition-colors"
-              >
-                Message Support
-              </button>
+              <div className="pt-2 flex items-center gap-2 text-xs text-slate-400">
+                <ShieldCheck className="w-4 h-4 text-[#7DD3FC] shrink-0" aria-hidden="true" />
+                <span>Private vault · Paystack secured</span>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Bottom Copyright Bar */}
-        <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+        <div className="mt-14 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <p>© 2026 OHIS Cyber Space. All rights reserved.</p>
           <p>Online Digital Services · Study. Work. Achieve.</p>
         </div>

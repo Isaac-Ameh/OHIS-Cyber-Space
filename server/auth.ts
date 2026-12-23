@@ -1,6 +1,6 @@
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import type { NextFunction, Request, Response } from 'express';
-import { getSupabaseAdmin } from './supabase.ts';
+import { extractSupabaseError, getSupabaseAdmin } from './supabase.ts';
 
 export type UserRole = 'customer' | 'staff' | 'owner';
 
@@ -16,19 +16,35 @@ export interface AuthedRequest extends Request {
   authProfile?: AuthenticatedProfile;
 }
 
-const DEFAULT_OWNER_EMAIL = 'mularn622@gmail.com';
+const PROTECTED_OWNER_EMAILS = ['mularn622@gmail.com', 'ohisemmy14@gmail.com'] as const;
+
+function cleanEnvValue(raw: string | undefined): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
 
 export function getClerkPublishableKey(): string {
   return (
-    process.env.VITE_CLERK_PUBLISHABLE_KEY?.trim() ||
-    process.env.CLERK_PUBLISHABLE_KEY?.trim() ||
+    cleanEnvValue(process.env.VITE_CLERK_PUBLISHABLE_KEY).replace(/\s+/g, '') ||
+    cleanEnvValue(process.env.CLERK_PUBLISHABLE_KEY).replace(/\s+/g, '') ||
     ''
   );
 }
 
+function getClerkSecretKey(): string {
+  return cleanEnvValue(process.env.CLERK_SECRET_KEY).replace(/\s+/g, '');
+}
+
 export function isClerkConfigured(): boolean {
   const pub = getClerkPublishableKey();
-  const secret = process.env.CLERK_SECRET_KEY?.trim() ?? '';
+  const secret = getClerkSecretKey();
   return Boolean(
     pub &&
       secret &&
@@ -40,30 +56,129 @@ export function isClerkConfigured(): boolean {
 }
 
 function getOwnerEmailSet(): Set<string> {
-  const configured = process.env.OWNER_EMAILS?.trim();
-  const rawList = configured ? configured.split(',') : [DEFAULT_OWNER_EMAIL];
-  const emails = new Set<string>();
-  for (const item of rawList) {
-    const normalized = item.trim().toLowerCase();
-    if (normalized) emails.add(normalized);
-  }
-  if (emails.size === 0) {
-    emails.add(DEFAULT_OWNER_EMAIL);
+  const emails = new Set<string>(PROTECTED_OWNER_EMAILS);
+  const configured = cleanEnvValue(process.env.OWNER_EMAILS);
+  if (configured) {
+    for (const item of configured.split(',')) {
+      const normalized = item.trim().toLowerCase();
+      if (normalized) emails.add(normalized);
+    }
   }
   return emails;
 }
 
+export interface ClerkHealthStatus {
+  valid: boolean;
+  issue?: 'missing_keys' | 'invalid_publishable_key' | 'invalid_secret_key' | 'key_mismatch' | 'network_error';
+  message?: string;
+}
+
+export function decodePublishableKeyDomain(pubKey: string): string | null {
+  if (!pubKey || (!pubKey.startsWith('pk_test_') && !pubKey.startsWith('pk_live_'))) {
+    return null;
+  }
+  try {
+    const encoded = pubKey.replace(/^pk_(test|live)_/, '');
+    const decoded = Buffer.from(encoded, 'base64').toString('utf8').replace(/\$$/, '').trim().toLowerCase();
+    if (!decoded || !decoded.includes('.')) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
 let cachedSecretKey: string | null = null;
 let cachedClerkClient: ReturnType<typeof createClerkClient> | null = null;
+let cachedHealth: { keyPairHash: string; checkedAt: number; result: ClerkHealthStatus } | null = null;
+const HEALTH_CACHE_MS = 60_000;
 
 function getClerkClient() {
-  const secretKey = process.env.CLERK_SECRET_KEY?.trim() ?? '';
+  const secretKey = getClerkSecretKey();
   if (!secretKey) return null;
   if (!cachedClerkClient || cachedSecretKey !== secretKey) {
     cachedSecretKey = secretKey;
     cachedClerkClient = createClerkClient({ secretKey });
   }
   return cachedClerkClient;
+}
+
+export async function checkClerkHealth(): Promise<ClerkHealthStatus> {
+  if (!isClerkConfigured()) {
+    return {
+      valid: false,
+      issue: 'missing_keys',
+      message: 'Add VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY in Settings > Secrets.',
+    };
+  }
+
+  const pubKey = getClerkPublishableKey();
+  const secretKey = getClerkSecretKey();
+  const pubDomain = decodePublishableKeyDomain(pubKey);
+  if (!pubDomain) {
+    return {
+      valid: false,
+      issue: 'invalid_publishable_key',
+      message: 'VITE_CLERK_PUBLISHABLE_KEY is malformed. Copy the exact Publishable Key from Clerk Dashboard > API Keys.',
+    };
+  }
+
+  const keyPairHash = `${pubKey.slice(-10)}:${secretKey.slice(-6)}`;
+  if (cachedHealth && cachedHealth.keyPairHash === keyPairHash && Date.now() - cachedHealth.checkedAt < HEALTH_CACHE_MS) {
+    return cachedHealth.result;
+  }
+
+  const clerk = getClerkClient();
+  if (!clerk) {
+    return {
+      valid: false,
+      issue: 'missing_keys',
+      message: 'CLERK_SECRET_KEY is missing.',
+    };
+  }
+
+  try {
+    const domainsRes = await clerk.domains.list();
+    const domains = Array.isArray(domainsRes?.data) ? domainsRes.data : [];
+    const instanceDomains = domains
+      .flatMap((d) => [d.frontendApiUrl, d.name])
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase());
+
+    if (instanceDomains.length > 0 && !instanceDomains.some((d) => d === pubDomain || d.includes(pubDomain) || pubDomain.includes(d))) {
+      const result: ClerkHealthStatus = {
+        valid: false,
+        issue: 'key_mismatch',
+        message:
+          'VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY belong to different Clerk applications. Copy both keys from the same Clerk app under API Keys.',
+      };
+      cachedHealth = { keyPairHash, checkedAt: Date.now(), result };
+      return result;
+    }
+
+    const result: ClerkHealthStatus = { valid: true };
+    cachedHealth = { keyPairHash, checkedAt: Date.now(), result };
+    return result;
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    const clerkErrors = (err as { errors?: Array<{ code?: string; message?: string }> })?.errors;
+    const code = clerkErrors?.[0]?.code || '';
+    if (status === 401 || status === 403 || code.includes('authentication') || code.includes('invalid')) {
+      const result: ClerkHealthStatus = {
+        valid: false,
+        issue: 'invalid_secret_key',
+        message:
+          'CLERK_SECRET_KEY was rejected by Clerk. Copy the exact Secret Key (sk_test_... or sk_live_...) from Clerk Dashboard > API Keys into Settings > Secrets.',
+      };
+      cachedHealth = { keyPairHash, checkedAt: Date.now(), result };
+      return result;
+    }
+
+    console.warn('[Clerk Health Check Warning]', status ?? 'network', code || (err instanceof Error ? err.message : 'unknown'));
+    return {
+      valid: true,
+      issue: 'network_error',
+    };
+  }
 }
 
 async function resolveAndSyncProfile(clerkUserId: string): Promise<AuthenticatedProfile> {
@@ -91,19 +206,29 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
 
   const supabase = getSupabaseAdmin();
   if (supabase) {
-    // Check existing profile role (preserve staff/owner if assigned in DB; owner email always wins)
-    const { data: existing } = await supabase
+    const { data: existingById, error: lookupErr } = await supabase
       .from('profiles')
-      .select('role')
+      .select('clerk_user_id, role')
       .eq('clerk_user_id', clerkUserId)
       .maybeSingle();
 
-    if (ownerEmails.has(normalizedEmail)) {
-      role = 'owner';
-    } else if (existing?.role === 'owner' || existing?.role === 'staff') {
-      role = existing.role;
+    if (lookupErr) {
+      const info = extractSupabaseError(lookupErr);
+      if (info.isMissingTable) {
+        throw new Error(
+          'Database schema is not initialized yet. Please run supabase/migrations/001_phase3_schema.sql in your Supabase SQL Editor.'
+        );
+      }
+      console.warn('[Profile Lookup Warning]', info.code || 'WARN', info.message);
     }
 
+    if (ownerEmails.has(normalizedEmail)) {
+      role = 'owner';
+    } else if (existingById?.role === 'owner' || existingById?.role === 'staff') {
+      role = existingById.role;
+    }
+
+    // Handle the case where an account with the same email was re-created in Clerk
     const { error: upsertErr } = await supabase.from('profiles').upsert(
       {
         clerk_user_id: clerkUserId,
@@ -117,10 +242,47 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
     );
 
     if (upsertErr) {
-      console.error('[Profile Sync Error]', upsertErr.message);
-      throw new Error(
-        'Database schema is not initialized yet. Please run supabase/migrations/001_phase3_schema.sql in your Supabase SQL Editor.'
-      );
+      const info = extractSupabaseError(upsertErr);
+      if (info.isMissingTable) {
+        throw new Error(
+          'Database schema is not initialized yet. Please run supabase/migrations/001_phase3_schema.sql in your Supabase SQL Editor.'
+        );
+      }
+
+      // Unique email collision (23505): reuse/re-link existing row safely without crashing sign-in
+      if (info.code === '23505' || info.message.toLowerCase().includes('duplicate key')) {
+        const { data: existingByEmail } = await supabase
+          .from('profiles')
+          .select('clerk_user_id, role')
+          .eq('email', normalizedEmail)
+          .maybeSingle();
+
+        if (existingByEmail) {
+          if (!ownerEmails.has(normalizedEmail) && (existingByEmail.role === 'owner' || existingByEmail.role === 'staff')) {
+            role = existingByEmail.role;
+          }
+          // Update the legacy profile email to avoid blocking this fresh Clerk ID, then upsert cleanly
+          const archiveEmail = `${existingByEmail.clerk_user_id}.archived@ohiscyberspace.local`;
+          await supabase
+            .from('profiles')
+            .update({ email: archiveEmail, updated_at: new Date().toISOString() })
+            .eq('clerk_user_id', existingByEmail.clerk_user_id);
+
+          await supabase.from('profiles').upsert(
+            {
+              clerk_user_id: clerkUserId,
+              email: normalizedEmail,
+              full_name: fullName,
+              avatar_url: avatarUrl,
+              role,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'clerk_user_id' }
+          );
+        }
+      } else {
+        console.warn('[Profile Sync Warning]', info.code || 'WARN', info.message);
+      }
     }
   }
 
@@ -131,6 +293,24 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
     avatarUrl,
     role,
   };
+}
+
+export async function resolveOptionalAuth(req: Request): Promise<AuthenticatedProfile | null> {
+  if (!isClerkConfigured()) return null;
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) return null;
+  try {
+    const payload = await verifyToken(token, {
+      secretKey: getClerkSecretKey(),
+      clockSkewInMs: 60_000,
+    });
+    if (!payload.sub) return null;
+    return await resolveAndSyncProfile(payload.sub);
+  } catch {
+    return null;
+  }
 }
 
 export async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -156,7 +336,8 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
 
   try {
     const payload = await verifyToken(token, {
-      secretKey: process.env.CLERK_SECRET_KEY!.trim(),
+      secretKey: getClerkSecretKey(),
+      clockSkewInMs: 60_000,
     });
     const clerkUserId = payload.sub;
     if (!clerkUserId) {
@@ -168,10 +349,28 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     req.authProfile = profile;
     next();
   } catch (err) {
+    const status = (err as { status?: number })?.status;
+    const reason = (err as { reason?: string })?.reason;
     const msg = err instanceof Error ? err.message : 'Authentication failed.';
+    console.warn('[Clerk requireAuth Error]', reason || status || 'unknown', msg);
+
     if (msg.includes('Database schema is not initialized')) {
       res.status(503).json({ error: msg });
       return;
+    }
+    if (
+      status === 401 ||
+      status === 403 ||
+      reason === 'jwk-failed-to-load' ||
+      reason === 'secret-key-missing' ||
+      msg.toLowerCase().includes('secret key') ||
+      msg.toLowerCase().includes('invalid_authentication')
+    ) {
+      const health = await checkClerkHealth();
+      if (!health.valid && health.message) {
+        res.status(503).json({ error: health.message });
+        return;
+      }
     }
     res.status(401).json({ error: 'Your session is invalid or expired. Please sign in again.' });
   }
@@ -185,7 +384,8 @@ export function requireStaffOrOwner(req: AuthedRequest, res: Response, next: Nex
   const role = req.authProfile?.role;
   if (role !== 'owner' && role !== 'staff') {
     res.status(403).json({
-      error: 'Administrator access required. Only the OHIS Cyber Space owner or authorized staff can perform this action.',
+      error:
+        'Administrator access required. Only the OHIS Cyber Space owner or authorized staff can perform this action.',
     });
     return;
   }

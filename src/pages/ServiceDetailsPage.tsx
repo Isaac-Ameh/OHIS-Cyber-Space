@@ -1,11 +1,22 @@
-import { ArrowLeft, ArrowRight, CheckCircle2, FileUp, MessageSquare } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  FileUp,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { OhisMark } from '../components/OhisMark';
 import { PublicLayout } from '../components/PublicLayout';
 import { useApp } from '../context/AppContext';
+import { getServiceDefaults, resolveServiceProposalMode } from '../data/pricing';
 import { formatNaira } from '../data/seed';
 
 export function ServiceDetailsPage() {
-  const { services, selectedServiceId, navigate } = useApp();
+  const { services, selectedServiceId, navigate, openRequestWithHandoff } = useApp();
   const service = services.find((s) => s.id === selectedServiceId) ?? services[0];
+  const defaults = getServiceDefaults(service);
+  const proposalMode = resolveServiceProposalMode(service, 'Standard', 1);
 
   return (
     <PublicLayout>
@@ -29,16 +40,9 @@ export function ServiceDetailsPage() {
 
           <div className="max-w-3xl space-y-3">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#00668A]">
-              {service.category} ·{' '}
-              {service.quoteMode === 'Automatic'
-                ? 'Instant Quotation'
-                : service.quoteMode === 'Per-Page'
-                ? 'Per-Page Quotation'
-                : 'Owner-Reviewed Quotation'}
-              {' · '}
-              {service.turnaround}
+              {service.category} · {proposalMode} Quotation · {service.turnaround}
             </p>
-            <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#0B192C] [text-wrap:balance]">
+            <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B192C] [text-wrap:balance]">
               {service.name}
             </h1>
             <p className="text-base leading-relaxed text-slate-600">{service.description}</p>
@@ -88,6 +92,28 @@ export function ServiceDetailsPage() {
                 ))}
               </ul>
             </section>
+
+            {/* Revision & Payment Policies */}
+            <section className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#00668A] flex items-center gap-1.5">
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  <span>Revision Policy ({defaults.includedRevisions} rounds)</span>
+                </p>
+                <p className="text-sm text-slate-600 leading-relaxed">{defaults.revisionPolicy}</p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#00668A] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                  <span>Quotation &amp; Payment Policy</span>
+                </p>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {defaults.allowDeposit
+                    ? `${proposalMode} quotation. Supports ${defaults.depositPercent}% deposit upfront or full Paystack payment upon quotation approval.`
+                    : `${proposalMode} quotation. Paid securely via Paystack only after you review and approve the final quotation.`}
+                </p>
+              </div>
+            </section>
           </div>
 
           {/* Sticky Pricing & CTA Sidebar */}
@@ -105,6 +131,14 @@ export function ServiceDetailsPage() {
             </div>
 
             <div className="border-t border-slate-200 pt-5 space-y-3 text-sm">
+              {defaults.perPagePrice > 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-600">Additional page rate</span>
+                  <span className="font-mono text-xs font-semibold text-[#0F172A] tabular-nums shrink-0">
+                    +{formatNaira(defaults.perPagePrice)}/pg
+                  </span>
+                </div>
+              )}
               {service.addons.map((addon) => (
                 <div key={addon.id} className="flex items-center justify-between gap-3">
                   <span className="text-slate-600">{addon.label}</span>
@@ -133,11 +167,17 @@ export function ServiceDetailsPage() {
 
               <button
                 type="button"
-                onClick={() => navigate('messaging', { threadId: 'thread-ai-data' })}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F8FAFC] text-[#0F172A] border border-slate-200 text-sm font-semibold whitespace-nowrap hover:border-[#00668A] hover:text-[#00668A] transition-colors"
+                onClick={() =>
+                  openRequestWithHandoff({
+                    mode: 'describe',
+                    serviceId: service.id,
+                    descriptionPrompt: `I need help with ${service.name}. `,
+                  })
+                }
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F0F9FF] text-[#00668A] border border-sky-200 text-sm font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#00668A] transition-colors"
               >
-                <MessageSquare className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
-                <span>Ask a Question First</span>
+                <OhisMark className="w-4 h-4" />
+                <span>Describe Needs with OHIS</span>
               </button>
             </div>
           </aside>

@@ -9,11 +9,16 @@ import { AuthGate } from './components/AuthGate';
 import { OhisChatWidget } from './components/OhisChatWidget';
 import { ToastBanner } from './components/ToastBanner';
 import { HomePage } from './pages/HomePage';
+import { HowItWorksPage } from './pages/HowItWorksPage';
+import { AboutPage } from './pages/AboutPage';
+import { PoliciesPage } from './pages/PoliciesPage';
+import { ContactSupportPage } from './pages/ContactSupportPage';
 import { ServiceCataloguePage } from './pages/ServiceCataloguePage';
 import { ServiceDetailsPage } from './pages/ServiceDetailsPage';
 import { RequestSubmissionPage } from './pages/RequestSubmissionPage';
 import { CustomerDashboardPage } from './pages/CustomerDashboardPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
+import { MyFilesPage } from './pages/MyFilesPage';
 import { QuotationsPage } from './pages/QuotationsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { MessagingPage } from './pages/MessagingPage';
@@ -28,15 +33,16 @@ function AppRouter() {
         return <ServiceCataloguePage />;
       case 'service-details':
         return <ServiceDetailsPage />;
+      case 'how-it-works':
+        return <HowItWorksPage />;
+      case 'about':
+        return <AboutPage />;
+      case 'policies':
+        return <PoliciesPage />;
+      case 'contact-support':
+        return <ContactSupportPage />;
       case 'request':
-        return (
-          <AuthGate
-            title="Sign in to submit your service request"
-            subtitle="Create a free account or sign in so your instructions, uploaded documents, and quotations stay private inside your OHIS Cyber Space portal."
-          >
-            <RequestSubmissionPage />
-          </AuthGate>
-        );
+        return <RequestSubmissionPage />;
       case 'customer-dashboard':
         return (
           <AuthGate>
@@ -47,6 +53,12 @@ function AppRouter() {
         return (
           <AuthGate>
             <OrderTrackingPage />
+          </AuthGate>
+        );
+      case 'my-files':
+        return (
+          <AuthGate>
+            <MyFilesPage />
           </AuthGate>
         );
       case 'quotations':

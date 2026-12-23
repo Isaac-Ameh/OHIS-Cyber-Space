@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { SignIn, SignUp } from '@clerk/clerk-react';
 import { ArrowLeft, KeyRound, Lock, ShieldAlert } from 'lucide-react';
 import { useAppAuth } from '../context/AuthBridge';
 import { useApp } from '../context/AppContext';
+import { ClerkAuthCard } from './ClerkAuthCard';
 import { PublicLayout } from './PublicLayout';
 
 interface AuthGateProps {
@@ -18,7 +18,7 @@ export function AuthGate({
   subtitle = 'Your orders, quotations, private documents, and Paystack receipts are protected inside your personal account.',
   children,
 }: AuthGateProps) {
-  const { configLoaded, clerkConfigured, supabaseConfigured, authLoaded, isSignedIn, user } =
+  const { configLoaded, clerkConfigured, clerkHealth, supabaseConfigured, authLoaded, isSignedIn, user } =
     useAppAuth();
   const { currentUserProfile, backendLoading, backendError, isAdminUser, navigate } = useApp();
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
@@ -48,6 +48,12 @@ export function AuthGate({
                 {title}
               </h1>
               <p className="text-sm sm:text-base leading-relaxed text-slate-600">{subtitle}</p>
+
+              {clerkHealth && !clerkHealth.valid && clerkHealth.message && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
+                  <strong>Authentication Key Notice:</strong> {clerkHealth.message}
+                </div>
+              )}
 
               <div className="pt-2 flex flex-wrap gap-2">
                 <button
@@ -84,8 +90,8 @@ export function AuthGate({
               </button>
             </div>
 
-            <div className="lg:col-span-7 flex justify-center lg:justify-end">
-              {mode === 'sign-in' ? <SignIn routing="virtual" /> : <SignUp routing="virtual" />}
+            <div className="lg:col-span-7 flex flex-col items-center lg:items-end">
+              <ClerkAuthCard mode={mode} onModeChange={setMode} />
             </div>
           </div>
         </section>
@@ -93,13 +99,18 @@ export function AuthGate({
     );
   }
 
-  // Wait briefly for server-verified role when entering Admin Dashboard
-  if (clerkConfigured && isSignedIn && requireAdmin && backendLoading && !currentUserProfile) {
+  // Wait briefly for server-verified role & workspace sync on sign-in so owners auto-route directly to Admin Portal
+  if (clerkConfigured && isSignedIn && backendLoading && !currentUserProfile) {
     return (
       <PublicLayout>
-        <section className="max-w-3xl mx-auto px-5 sm:px-8 py-20 text-center">
-          <p className="text-sm font-medium text-slate-600">
-            Verifying OHIS Cyber Space administrator permissions...
+        <section className="max-w-3xl mx-auto px-5 sm:px-8 py-20 text-center space-y-2">
+          <p className="text-sm font-semibold text-[#0B192C]">
+            {requireAdmin
+              ? 'Loading OHIS Cyber Space Administration Portal...'
+              : 'Loading your OHIS Cyber Space portal...'}
+          </p>
+          <p className="text-xs text-slate-500">
+            Verifying your account and syncing your private workspace.
           </p>
         </section>
       </PublicLayout>

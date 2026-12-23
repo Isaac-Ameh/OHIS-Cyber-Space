@@ -42,7 +42,7 @@ export const ORDER_STAGES_LIST = [
   'Request Received',
   'Under Review',
   'Quotation Issued',
-  'Quotation Approved',
+  'Awaiting Payment',
   'Payment Confirmed',
   'Work in Progress',
   'Awaiting Customer Review',
@@ -726,6 +726,19 @@ export function getDefaultServicesFormatted() {
     basePrice: row.base_price,
     expressFee: row.express_fee,
     expressLabel: row.express_label,
+    perPagePrice: row.quote_mode === 'Per-Page' ? 150 : 0,
+    complexSurcharge:
+      row.id === 'srv-web-landing' ? 15000 : row.id === 'srv-python-data' ? 5000 : 2000,
+    approvalRequired: row.quote_mode !== 'Automatic',
+    allowDeposit: row.base_price >= 10000,
+    depositPercent: 50,
+    includedRevisions: row.id === 'srv-web-landing' ? 3 : 2,
+    revisionPolicy:
+      row.id === 'srv-project-compilation'
+        ? 'Includes 2 rounds of formatting & citation adjustments within 5 days of draft delivery.'
+        : row.id === 'srv-web-landing'
+        ? 'Includes 3 rounds of design & copy revisions prior to final launch handover.'
+        : 'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
     description: row.description,
     included: row.included,
     requiredDocs: row.required_docs,
@@ -881,27 +894,67 @@ export async function fetchAllServices(supabase: SupabaseClient, includeInactive
     addonsByService.set(row.service_id, list);
   }
 
-  return (serviceRows ?? []).map((row) => ({
-    id: String(row.id),
-    slug: String(row.slug),
-    name: String(row.name),
-    shortSubtitle: String(row.short_subtitle),
-    category: String(row.category),
-    quoteMode: String(row.quote_mode),
-    turnaround: String(row.turnaround),
-    turnaroundHours: Number(row.turnaround_hours),
-    basePrice: Number(row.base_price),
-    expressFee: Number(row.express_fee),
-    expressLabel: String(row.express_label),
-    description: String(row.description),
-    included: Array.isArray(row.included) ? row.included : [],
-    requiredDocs: Array.isArray(row.required_docs) ? row.required_docs : [],
-    addons: addonsByService.get(String(row.id)) ?? [],
-    popularity: Number(row.popularity ?? 80),
-    featured: Boolean(row.featured),
-    iconKey: ALLOWED_ICON_KEYS.has(String(row.icon_key)) ? String(row.icon_key) : 'description',
-    isActive: Boolean(row.is_active ?? true),
-  }));
+  return (serviceRows ?? []).map((row) => {
+    const id = String(row.id);
+    const rawQuoteMode = String(row.quote_mode);
+    const quoteMode: 'Automatic' | 'Per-Page' | 'Owner Quote' =
+      rawQuoteMode === 'Per-Page'
+        ? 'Per-Page'
+        : rawQuoteMode === 'Owner Quote'
+        ? 'Owner Quote'
+        : 'Automatic';
+    const basePrice = Number(row.base_price);
+    const includedRevisions =
+      typeof row.included_revisions === 'number' ? row.included_revisions : id === 'srv-web-landing' ? 3 : 2;
+    return {
+      id,
+      slug: String(row.slug),
+      name: String(row.name),
+      shortSubtitle: String(row.short_subtitle),
+      category: String(row.category),
+      quoteMode,
+      turnaround: String(row.turnaround),
+      turnaroundHours: Number(row.turnaround_hours),
+      basePrice,
+      expressFee: Number(row.express_fee),
+      expressLabel: String(row.express_label),
+      perPagePrice:
+        typeof row.per_page_price === 'number'
+          ? row.per_page_price
+          : quoteMode === 'Per-Page'
+          ? 150
+          : 0,
+      complexSurcharge:
+        typeof row.complex_surcharge === 'number'
+          ? row.complex_surcharge
+          : id === 'srv-web-landing'
+          ? 15000
+          : id === 'srv-python-data'
+          ? 5000
+          : 2000,
+      approvalRequired:
+        typeof row.approval_required === 'boolean'
+          ? row.approval_required
+          : quoteMode !== 'Automatic',
+      allowDeposit:
+        typeof row.allow_deposit === 'boolean' ? row.allow_deposit : basePrice >= 10000,
+      depositPercent:
+        typeof row.deposit_percent === 'number' ? row.deposit_percent : 50,
+      includedRevisions,
+      revisionPolicy:
+        typeof row.revision_policy === 'string' && row.revision_policy.trim()
+          ? row.revision_policy.trim()
+          : `Includes up to ${includedRevisions} rounds of reasonable adjustments aligned to your original brief.`,
+      description: String(row.description),
+      included: Array.isArray(row.included) ? row.included : [],
+      requiredDocs: Array.isArray(row.required_docs) ? row.required_docs : [],
+      addons: addonsByService.get(id) ?? [],
+      popularity: Number(row.popularity ?? 80),
+      featured: Boolean(row.featured),
+      iconKey: ALLOWED_ICON_KEYS.has(String(row.icon_key)) ? String(row.icon_key) : 'description',
+      isActive: Boolean(row.is_active ?? true),
+    };
+  });
 }
 
 // ============================================================================

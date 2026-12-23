@@ -2,9 +2,14 @@ export type RouteName =
   | 'home'
   | 'catalogue'
   | 'service-details'
+  | 'how-it-works'
+  | 'about'
+  | 'policies'
+  | 'contact-support'
   | 'request'
   | 'customer-dashboard'
   | 'order-tracking'
+  | 'my-files'
   | 'quotations'
   | 'payments'
   | 'messaging'
@@ -36,6 +41,7 @@ export interface ServiceCategoryItem {
 }
 
 export type QuoteMode = 'Automatic' | 'Per-Page' | 'Owner Quote';
+export type ProposalQuotationMode = 'Automatic' | 'Requires Approval' | 'Owner-Managed';
 
 export interface ServiceAddon {
   id: string;
@@ -55,6 +61,13 @@ export interface ServiceItem {
   basePrice: number;
   expressFee: number;
   expressLabel: string;
+  perPagePrice?: number;
+  complexSurcharge?: number;
+  approvalRequired?: boolean;
+  allowDeposit?: boolean;
+  depositPercent?: number;
+  includedRevisions?: number;
+  revisionPolicy?: string;
   description: string;
   included: { title: string; detail: string }[];
   requiredDocs: string[];
@@ -69,7 +82,7 @@ export const ORDER_STAGES = [
   'Request Received',
   'Under Review',
   'Quotation Issued',
-  'Quotation Approved',
+  'Awaiting Payment',
   'Payment Confirmed',
   'Work in Progress',
   'Awaiting Customer Review',
@@ -111,6 +124,15 @@ export interface OrderItem {
   paystackRef?: string;
   notes: string;
   speed: 'Standard' | 'Express';
+  pageCount?: number;
+  complexityTier?: 'Standard' | 'Complex';
+  actionRequiredBy?: 'none' | 'customer' | 'admin';
+  actionRequiredNote?: string;
+  declineReason?: string;
+  revisionsUsed?: number;
+  includedRevisions?: number;
+  revisionPolicy?: string;
+  quotationModeSnapshot?: ProposalQuotationMode;
   addonsSelected: string[];
   files: OrderFile[];
   timeline: OrderTimelineEvent[];
@@ -125,12 +147,13 @@ export interface QuotationLineItem {
 export interface QuotationItem {
   id: string; // e.g. QT-2026-0194
   orderId: string;
+  customerId?: string;
   customerName: string;
   serviceTitle: string;
   type: 'Automatic' | 'Owner-Reviewed';
   amount: number;
   validDays: number;
-  status: 'Awaiting Approval' | 'Approved & Paid' | 'Revision Requested';
+  status: 'Awaiting Approval' | 'Approved & Paid' | 'Revision Requested' | 'Declined';
   lineItems: QuotationLineItem[];
   createdAt: string;
 }
@@ -138,9 +161,12 @@ export interface QuotationItem {
 export interface PaymentReceipt {
   ref: string; // e.g. PSK-994821
   orderId: string;
+  customerId?: string;
   quoteId?: string;
   serviceTitle: string;
   method: 'Paystack Card' | 'Bank Transfer' | 'USSD';
+  provider?: 'paystack' | 'manual';
+  paymentType?: 'full' | 'deposit' | 'balance';
   amount: number;
   status: 'Confirmed';
   date: string;
@@ -158,6 +184,7 @@ export interface ChatMessage {
 export interface MessageThread {
   id: string;
   orderId?: string;
+  customerId?: string;
   eyebrow: string;
   title: string;
   subtitle: string;
@@ -170,12 +197,37 @@ export interface MessageThread {
 
 export interface EscalationItem {
   id: string;
+  customerId?: string;
   customerName: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  ticketRef?: string;
+  urgency?: 'Normal' | 'Urgent';
   topic: string;
   summary: string;
+  ohisSummary?: string;
   status: 'Open' | 'Replied' | 'Resolved';
+  adminRead?: boolean;
   threadId?: string;
   createdAt: string;
+}
+
+export interface SupportContactContext {
+  topic?: string;
+  ohisSummary?: string;
+}
+
+export interface RequestHandoffContext {
+  mode?: 'browse' | 'describe';
+  serviceId?: string;
+  descriptionPrompt?: string;
+  notes?: string;
+  speed?: 'Standard' | 'Express';
+  complexity?: 'Standard' | 'Complex';
+  pageCount?: number;
+  followUpQuestions?: string[];
+  requiredDocs?: string[];
+  assistantSummary?: string;
 }
 
 export type UserRole = 'customer' | 'staff' | 'owner';

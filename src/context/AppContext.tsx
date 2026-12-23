@@ -1,4 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   CATEGORY_SUMMARIES,
   INITIAL_ESCALATIONS,
@@ -16,14 +24,17 @@ import type {
   OrderItem,
   PaymentReceipt,
   QuotationItem,
+  RequestHandoffContext,
   RouteName,
   ServiceCategoryItem,
   ServiceItem,
+  SupportContactContext,
   TeamMember,
   UserProfile,
   UserRole,
 } from '../data/types';
 import { ORDER_STAGES } from '../data/types';
+import { calculateClientQuoteEstimate } from '../data/pricing';
 import { useAppAuth } from './AuthBridge';
 
 const STORAGE_KEY = 'ohis_cyber_space_state_v2';
@@ -56,12 +67,35 @@ interface AppContextValue extends PersistedState {
   toast: ToastState | null;
   unreadMessagesCount: number;
   pendingQuotesCount: number;
+  unreadAdminNotificationsCount: number;
   isLiveBackend: boolean;
+  workspaceSynced: boolean;
   currentUserProfile: UserProfile | null;
   isAdminUser: boolean;
+  ownerCustomerPreview: boolean;
+  supportContactContext: SupportContactContext | null;
+  requestHandoff: RequestHandoffContext | null;
   backendLoading: boolean;
   backendError: string | null;
-  refreshWorkspace: () => Promise<void>;
+  brandLogoUrl: string | null;
+  brandLogoFileName: string | null;
+  refreshWorkspace: (silent?: boolean) => Promise<void>;
+  openPortal: () => void;
+  enterOwnerCustomerView: () => void;
+  exitOwnerCustomerView: () => void;
+  openContactSupport: (ctx?: SupportContactContext) => void;
+  clearSupportContext: () => void;
+  openRequestWithHandoff: (ctx: RequestHandoffContext) => void;
+  clearRequestHandoff: () => void;
+  submitContactSupport: (payload: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    topic: string;
+    urgency: 'Normal' | 'Urgent';
+    message: string;
+    ohisSummary?: string;
+  }) => Promise<{ ok: boolean; ticketRef?: string; error?: string }>;
   navigate: (route: RouteName, opts?: {
     serviceId?: string;
     orderId?: string;
@@ -78,6 +112,8 @@ interface AppContextValue extends PersistedState {
   submitServiceRequest: (payload: {
     serviceId: string;
     speed: 'Standard' | 'Express';
+    complexity?: 'Standard' | 'Complex';
+    pageCount?: number;
     addonIds: string[];
     notes: string;
     files: OrderFile[];
@@ -88,11 +124,15 @@ interface AppContextValue extends PersistedState {
     quoteId?: string;
     method: 'Paystack Card' | 'Bank Transfer' | 'USSD';
     amount: number;
-  }) => PaymentReceipt;
+    paymentType?: 'full' | 'deposit' | 'balance';
+  }) => Promise<{ receipt?: PaymentReceipt; redirectUrl?: string }>;
+  verifyPaystackReturn: (orderId: string, reference: string) => Promise<PaymentReceipt | null>;
+  declineQuotation: (quoteId: string, reason?: string) => Promise<boolean>;
   uploadOrderFile: (orderId: string, file: OrderFile, rawFile?: File) => Promise<void>;
   downloadOrderFile: (orderId: string, file: OrderFile) => Promise<void>;
   confirmOrderDelivery: (orderId: string) => Promise<void>;
   requestOrderRevision: (orderId: string, note: string) => Promise<void>;
+  respondOrderInfo: (orderId: string, responseText: string) => Promise<boolean>;
   sendMessage: (
     threadId: string,
     text: string,
@@ -101,6 +141,9 @@ interface AppContextValue extends PersistedState {
   ) => Promise<void>;
   escalateToOwner: (topic: string, summary: string, threadId: string) => Promise<string | undefined>;
   adminIssueQuote: (orderId: string, amount: number, note?: string) => Promise<void>;
+  adminApproveOrder: (orderId: string, note?: string) => Promise<void>;
+  adminDeclineOrder: (orderId: string, reason: string) => Promise<boolean>;
+  adminRequestMoreInfo: (orderId: string, note: string) => Promise<boolean>;
   adminAdvanceStage: (orderId: string, deliverableName?: string, rawFile?: File) => Promise<void>;
   adminSetOrderStage: (orderId: string, stageIndex: number, detail?: string) => Promise<void>;
   adminSendReminder: (orderId: string) => void;
@@ -120,7 +163,11 @@ interface AppContextValue extends PersistedState {
   adminDeleteService: (serviceId: string) => Promise<void>;
   adminUpdateServicePrice: (serviceId: string, newBasePrice: number) => Promise<void>;
   adminResolveEscalation: (escId: string) => Promise<void>;
+  adminMarkEscalationRead: (escId: string) => Promise<void>;
+  adminMarkAllNotificationsRead: () => Promise<void>;
   adminUpdateMemberRole: (clerkUserId: string, role: UserRole) => Promise<boolean>;
+  adminUploadBrandLogo: (file: File) => Promise<{ ok: boolean; error?: string }>;
+  adminRemoveBrandLogo: () => Promise<boolean>;
   resetDemoData: () => void;
 }
 
@@ -128,9 +175,14 @@ const VALID_ROUTES: RouteName[] = [
   'home',
   'catalogue',
   'service-details',
+  'how-it-works',
+  'about',
+  'policies',
+  'contact-support',
   'request',
   'customer-dashboard',
   'order-tracking',
+  'my-files',
   'quotations',
   'payments',
   'messaging',
@@ -236,8 +288,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
   const [liveCustomers, setLiveCustomers] = useState<CustomerSummary[] | null>(null);
   const [liveTeamMembers, setLiveTeamMembers] = useState<TeamMember[] | null>(null);
+  const [workspaceSynced, setWorkspaceSynced] = useState<boolean>(false);
+  const [ownerCustomerPreview, setOwnerCustomerPreview] = useState<boolean>(false);
+  const [supportContactContext, setSupportContactContext] =
+    useState<SupportContactContext | null>(null);
+  const [requestHandoff, setRequestHandoff] = useState<RequestHandoffContext | null>(null);
   const [backendLoading, setBackendLoading] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [brandLogoUrl, setBrandLogoUrl] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem('ohis_brand_logo_v1');
+    } catch {
+      return null;
+    }
+  });
+  const [brandLogoFileName, setBrandLogoFileName] = useState<string | null>(null);
+  const autoRoutedUserRef = useRef<string | null>(null);
 
   const isLiveBackend = Boolean(clerkConfigured && supabaseConfigured && isSignedIn);
   const isAdminUser =
@@ -325,78 +391,114 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [supabaseConfigured]);
 
-  const refreshWorkspace = useCallback(async () => {
-    if (!clerkConfigured || !authLoaded) return;
-    if (!isSignedIn) {
-      setCurrentUserProfile(null);
-      setLiveCustomers(null);
-      setLiveTeamMembers(null);
-      return;
-    }
+  // Public brand logo sync (works for signed-out visitors and signed-in users immediately)
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    let active = true;
+    fetch('/api/branding')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { logoUrl?: string | null; fileName?: string | null } | null) => {
+        if (!active || !data) return;
+        setBrandLogoUrl(data.logoUrl ?? null);
+        setBrandLogoFileName(data.fileName ?? null);
+      })
+      .catch(() => {
+        // Keep current logo state on transient error
+      });
+    return () => {
+      active = false;
+    };
+  }, [supabaseConfigured]);
 
-    setBackendLoading(true);
-    try {
-      if (!supabaseConfigured) {
-        // Clerk is live, Supabase not configured yet — still verify profile & role via /api/me
-        const meData = (await authFetch('/api/me')) as { profile: UserProfile };
-        setCurrentUserProfile(meData.profile);
-        setBackendError(null);
+  const refreshWorkspace = useCallback(
+    async (silent = false) => {
+      if (!clerkConfigured || !authLoaded) return;
+      if (!isSignedIn) {
+        setCurrentUserProfile(null);
+        setLiveCustomers(null);
+        setLiveTeamMembers(null);
+        setWorkspaceSynced(false);
+        setOwnerCustomerPreview(false);
+        autoRoutedUserRef.current = null;
         return;
       }
 
-      const data = (await authFetch('/api/workspace')) as {
-        profile: UserProfile;
-        categories?: ServiceCategoryItem[];
-        services: ServiceItem[];
-        orders: OrderItem[];
-        quotations: QuotationItem[];
-        receipts: PaymentReceipt[];
-        threads: MessageThread[];
-        escalations: EscalationItem[];
-        customers?: CustomerSummary[];
-        teamMembers?: TeamMember[];
-      };
+      if (!silent) setBackendLoading(true);
+      try {
+        if (!supabaseConfigured) {
+          // Clerk is live, Supabase not configured yet — still verify profile & role via /api/me
+          const meData = (await authFetch('/api/me')) as { profile: UserProfile };
+          setCurrentUserProfile(meData.profile);
+          setWorkspaceSynced(true);
+          setBackendError(null);
+          return;
+        }
 
-      setCurrentUserProfile(data.profile);
-      setLiveCustomers(Array.isArray(data.customers) ? data.customers : []);
-      setLiveTeamMembers(Array.isArray(data.teamMembers) ? data.teamMembers : []);
-      setBackendError(null);
-      setState({
-        categories:
-          Array.isArray(data.categories) && data.categories.length > 0
-            ? data.categories
-            : CATEGORY_SUMMARIES,
-        services: data.services.length > 0 ? data.services : INITIAL_SERVICES,
-        orders: data.orders,
-        quotations: data.quotations,
-        receipts: data.receipts,
-        threads: data.threads,
-        escalations: data.escalations,
-      });
+        const data = (await authFetch('/api/workspace')) as {
+          profile: UserProfile;
+          categories?: ServiceCategoryItem[];
+          services: ServiceItem[];
+          orders: OrderItem[];
+          quotations: QuotationItem[];
+          receipts: PaymentReceipt[];
+          threads: MessageThread[];
+          escalations: EscalationItem[];
+          customers?: CustomerSummary[];
+          teamMembers?: TeamMember[];
+        };
 
-      if (data.orders[0]) {
-        setSelectedOrderId((prev) =>
-          data.orders.some((o) => o.id === prev) ? prev : data.orders[0].id
-        );
+        setCurrentUserProfile(data.profile);
+        setLiveCustomers(Array.isArray(data.customers) ? data.customers : []);
+        setLiveTeamMembers(Array.isArray(data.teamMembers) ? data.teamMembers : []);
+        setWorkspaceSynced(true);
+        setBackendError(null);
+        setState({
+          categories:
+            Array.isArray(data.categories) && data.categories.length > 0
+              ? data.categories
+              : CATEGORY_SUMMARIES,
+          services: data.services.length > 0 ? data.services : INITIAL_SERVICES,
+          orders: data.orders,
+          quotations: data.quotations,
+          receipts: data.receipts,
+          threads: data.threads,
+          escalations: data.escalations,
+        });
+
+        if (data.orders[0]) {
+          setSelectedOrderId((prev) =>
+            data.orders.some((o) => o.id === prev) ? prev : data.orders[0].id
+          );
+        }
+        if (data.threads[0]) {
+          setSelectedThreadId((prev) =>
+            data.threads.some((t) => t.id === prev) ? prev : data.threads[0].id
+          );
+        }
+        const pendingQ = data.quotations.find((q) => q.status === 'Awaiting Approval');
+        setPendingQuoteForPayment(pendingQ ? pendingQ.id : null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not sync your workspace.';
+        setBackendError(msg);
+      } finally {
+        if (!silent) setBackendLoading(false);
       }
-      if (data.threads[0]) {
-        setSelectedThreadId((prev) =>
-          data.threads.some((t) => t.id === prev) ? prev : data.threads[0].id
-        );
-      }
-      const pendingQ = data.quotations.find((q) => q.status === 'Awaiting Approval');
-      setPendingQuoteForPayment(pendingQ ? pendingQ.id : null);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not sync your workspace.';
-      setBackendError(msg);
-    } finally {
-      setBackendLoading(false);
-    }
-  }, [clerkConfigured, supabaseConfigured, authLoaded, isSignedIn, authFetch]);
+    },
+    [clerkConfigured, supabaseConfigured, authLoaded, isSignedIn, authFetch]
+  );
 
   useEffect(() => {
     void refreshWorkspace();
   }, [refreshWorkspace]);
+
+  // Silent 30s background poll while an admin is inside the Administration Portal so new Contact Support alerts appear live
+  useEffect(() => {
+    if (!isLiveBackend || !isAdminUser || route !== 'admin-dashboard') return;
+    const interval = window.setInterval(() => {
+      void refreshWorkspace(true);
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, [isLiveBackend, isAdminUser, route, refreshWorkspace]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -441,6 +543,148 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
   }, []);
+
+  // Automatically load the Owner Administration Portal for mularn622@gmail.com & ohisemmy14@gmail.com (and staff)
+  // when they sign in or open the portal, unless they explicitly switched to "My Customer View"
+  useEffect(() => {
+    if (!clerkConfigured || !isSignedIn || !currentUserProfile) return;
+    const isOwnerOrStaff =
+      currentUserProfile.role === 'owner' || currentUserProfile.role === 'staff';
+
+    if (isOwnerOrStaff) {
+      const firstSignInForSession = autoRoutedUserRef.current !== currentUserProfile.clerkUserId;
+      if (firstSignInForSession) {
+        autoRoutedUserRef.current = currentUserProfile.clerkUserId;
+        if (route === 'customer-dashboard' || route === 'home') {
+          setOwnerCustomerPreview(false);
+          navigate('admin-dashboard');
+          return;
+        }
+      }
+      if (!ownerCustomerPreview && route === 'customer-dashboard') {
+        navigate('admin-dashboard');
+      }
+    } else if (route === 'admin-dashboard') {
+      // Non-admin customers attempting to visit admin-dashboard are redirected cleanly to their own Customer Portal
+      navigate('customer-dashboard');
+    }
+  }, [clerkConfigured, isSignedIn, currentUserProfile, route, ownerCustomerPreview, navigate]);
+
+  const openPortal = useCallback(() => {
+    if (isAdminUser) {
+      setOwnerCustomerPreview(false);
+      navigate('admin-dashboard');
+    } else {
+      navigate('customer-dashboard');
+    }
+  }, [isAdminUser, navigate]);
+
+  const enterOwnerCustomerView = useCallback(() => {
+    setOwnerCustomerPreview(true);
+    navigate('customer-dashboard');
+  }, [navigate]);
+
+  const exitOwnerCustomerView = useCallback(() => {
+    setOwnerCustomerPreview(false);
+    navigate('admin-dashboard');
+  }, [navigate]);
+
+  const openContactSupport = useCallback(
+    (ctx?: SupportContactContext) => {
+      if (ctx) {
+        setSupportContactContext(ctx);
+      }
+      navigate('contact-support');
+    },
+    [navigate]
+  );
+
+  const clearSupportContext = useCallback(() => {
+    setSupportContactContext(null);
+  }, []);
+
+  const openRequestWithHandoff = useCallback(
+    (ctx: RequestHandoffContext) => {
+      setRequestHandoff(ctx);
+      if (ctx.serviceId) {
+        setSelectedServiceId(ctx.serviceId);
+      }
+      navigate('request', ctx.serviceId ? { serviceId: ctx.serviceId } : undefined);
+    },
+    [navigate]
+  );
+
+  const clearRequestHandoff = useCallback(() => {
+    setRequestHandoff(null);
+  }, []);
+
+  const submitContactSupport: AppContextValue['submitContactSupport'] = useCallback(
+    async (payload) => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (clerkConfigured && isSignedIn) {
+          const token = await getToken();
+          if (token) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+        }
+        const res = await fetch('/api/contact-support', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          id?: string;
+          ticketRef?: string;
+          error?: string;
+          mode?: string;
+        };
+        if (!res.ok || !data.ok) {
+          return {
+            ok: false,
+            error:
+              data.error ||
+              'Could not send your support request right now. Please try again or call 0911 338 0413.',
+          };
+        }
+
+        if (!isLiveBackend || data.mode === 'local') {
+          const localEsc: EscalationItem = {
+            id: data.id || `esc-${Date.now()}`,
+            customerName: payload.fullName.trim(),
+            contactEmail: payload.email.trim(),
+            contactPhone: payload.phone?.trim() || undefined,
+            ticketRef: data.ticketRef,
+            urgency: payload.urgency,
+            topic: payload.topic,
+            summary: payload.message.trim(),
+            ohisSummary: payload.ohisSummary?.trim() || undefined,
+            status: 'Open',
+            adminRead: false,
+            createdAt: 'Just now',
+          };
+          setState((prev) => ({
+            ...prev,
+            escalations: [localEsc, ...prev.escalations],
+          }));
+        } else {
+          await refreshWorkspace(true);
+        }
+
+        return { ok: true, ticketRef: data.ticketRef };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Network error while sending your support request.',
+        };
+      }
+    },
+    [clerkConfigured, isSignedIn, getToken, isLiveBackend, refreshWorkspace]
+  );
 
   // Upload a single raw File securely via signed Supabase Storage URL
   const uploadSingleRealFile = useCallback(
@@ -489,11 +733,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const submitServiceRequest: AppContextValue['submitServiceRequest'] = useCallback(
-    async ({ serviceId, speed, addonIds, notes, files, rawFiles }) => {
+    async ({ serviceId, speed, complexity = 'Standard', pageCount = 1, addonIds, notes, files, rawFiles }) => {
       if (isLiveBackend) {
         const created = (await authFetch('/api/orders', {
           method: 'POST',
-          body: JSON.stringify({ serviceId, speed, addonIds, notes }),
+          body: JSON.stringify({ serviceId, speed, complexity, pageCount, addonIds, notes }),
         })) as { orderId: string; quoteId: string | null; isAutoQuote: boolean };
 
         if (rawFiles && rawFiles.length > 0) {
@@ -517,35 +761,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // Local preview mode fallback before Clerk/Supabase keys are configured
       const service = state.services.find((s) => s.id === serviceId) ?? state.services[0];
       const selectedAddons = service.addons.filter((a) => addonIds.includes(a.id));
-      const expressCost = speed === 'Express' ? service.expressFee : 0;
-      const addonsCost = selectedAddons.reduce((sum, a) => sum + a.price, 0);
-      const total = service.basePrice + expressCost + addonsCost;
+      const calc = calculateClientQuoteEstimate({
+        service,
+        speed,
+        complexity,
+        pageCount,
+        selectedAddons,
+      });
 
       const suffix = String(846 + state.orders.length);
       const orderId = `OHIS-2026-0${suffix}`;
       const quoteId = `QT-2026-0${195 + state.quotations.length}`;
       const time = nowTimeLabel();
-      const isAutoQuote = service.quoteMode === 'Automatic';
-
-      const lineItems = [
-        { label: service.name, amount: service.basePrice },
-        ...selectedAddons.map((a) => ({ label: a.label, amount: a.price })),
-        ...(speed === 'Express' ? [{ label: service.expressLabel, amount: service.expressFee }] : []),
-      ];
+      const isAutoQuote = calc.isInstantQuote;
 
       const newOrder: OrderItem = {
         id: orderId,
         customerName: currentUserProfile?.fullName || 'Amina Bello',
         serviceId: service.id,
         serviceTitle: service.name,
-        amount: total,
+        amount: isAutoQuote ? calc.total : null,
         paidAmount: 0,
-        stageIndex: 3,
+        stageIndex: isAutoQuote ? 4 : 2,
         statusLabel: isAutoQuote ? 'Awaiting Payment' : 'Under Review',
-        expectedDelivery:
-          speed === 'Express' ? 'Within 6–12 hours after payment' : `${service.turnaround} after payment`,
+        expectedDelivery: isAutoQuote
+          ? speed === 'Express'
+            ? 'Within 6–12 hours after payment'
+            : `${service.turnaround} after payment`
+          : 'Pending owner quote',
         notes: notes.trim() || `Standard request for ${service.name}.`,
         speed,
+        pageCount,
+        complexityTier: complexity,
+        actionRequiredBy: isAutoQuote ? 'customer' : 'admin',
+        actionRequiredNote: isAutoQuote
+          ? `Automatic quotation ${quoteId} (₦${calc.total.toLocaleString('en-NG')}) is ready for payment.`
+          : undefined,
+        revisionsUsed: 0,
+        includedRevisions: calc.includedRevisions,
+        revisionPolicy: calc.revisionPolicy,
+        quotationModeSnapshot: calc.proposalMode,
         addonsSelected: selectedAddons.map((a) => a.label),
         files,
         createdAt: `Today, ${time}`,
@@ -553,38 +808,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           {
             stage: 1,
             title: 'Request Received',
-            detail: `Submitted with ${files.length} attached file(s).`,
+            detail: `Submitted with ${files.length} attached file(s) (${complexity} scope${pageCount > 1 ? `, ${pageCount} pages` : ''}).`,
             timestamp: `Today, ${time}`,
           },
           {
             stage: 2,
             title: 'Under Review',
-            detail: 'Initial scope validation completed.',
+            detail: isAutoQuote
+              ? 'Standard scope verified automatically against OHIS Cyber Space pricing rules.'
+              : calc.requiresOwnerReview
+              ? `Estimated at ₦${calc.total.toLocaleString('en-NG')} — awaiting owner review.`
+              : 'Queued for owner-managed custom quotation.',
             timestamp: `Today, ${time}`,
           },
-          {
-            stage: 3,
-            title: isAutoQuote ? 'Quotation Issued' : 'Estimate Prepared',
-            detail: `₦${total.toLocaleString('en-NG')} ${
-              isAutoQuote ? 'automatic quotation' : 'estimate pending owner confirmation'
-            } (${quoteId}).`,
-            timestamp: `Today, ${time}`,
-          },
+          ...(isAutoQuote
+            ? [
+                {
+                  stage: 3,
+                  title: 'Quotation Issued',
+                  detail: `₦${calc.total.toLocaleString('en-NG')} automatic quotation (${quoteId}).`,
+                  timestamp: `Today, ${time}`,
+                },
+                {
+                  stage: 4,
+                  title: 'Awaiting Payment',
+                  detail: `Ready for secure checkout (${quoteId}).`,
+                  timestamp: `Today, ${time}`,
+                },
+              ]
+            : []),
         ],
       };
 
-      const newQuote: QuotationItem = {
-        id: quoteId,
-        orderId,
-        customerName: currentUserProfile?.fullName || 'Amina Bello',
-        serviceTitle: service.name,
-        type: isAutoQuote ? 'Automatic' : 'Owner-Reviewed',
-        amount: total,
-        validDays: 7,
-        status: 'Awaiting Approval',
-        lineItems,
-        createdAt: `Today, ${time}`,
-      };
+      const newQuote: QuotationItem | null = isAutoQuote
+        ? {
+            id: quoteId,
+            orderId,
+            customerName: currentUserProfile?.fullName || 'Amina Bello',
+            serviceTitle: service.name,
+            type: 'Automatic',
+            amount: calc.total,
+            validDays: 7,
+            status: 'Awaiting Approval',
+            lineItems: calc.lineItems,
+            createdAt: `Today, ${time}`,
+          }
+        : null;
 
       const newThread: MessageThread = {
         id: `thread-${orderId}`,
@@ -600,7 +869,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: `msg-${Date.now()}`,
             sender: 'assistant',
             senderLabel: 'OHIS',
-            text: `Hello ${currentUserProfile?.fullName || 'Amina'}! We received your request ${orderId} for ${service.name}. Quotation ${quoteId} (₦${total.toLocaleString('en-NG')}) is ready for review in your Quotations tab.`,
+            text: isAutoQuote
+              ? `Hello ${currentUserProfile?.fullName || 'Amina'}! We received your request ${orderId} for ${service.name}. Quotation ${quoteId} (₦${calc.total.toLocaleString('en-NG')}) is ready for review in your Quotations tab.`
+              : `Hello ${currentUserProfile?.fullName || 'Amina'}! We received your request ${orderId} for ${service.name}. Our OHIS Cyber Space owner is reviewing your brief and will issue your quotation shortly.`,
             timestamp: time,
           },
         ],
@@ -609,13 +880,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({
         ...prev,
         orders: [newOrder, ...prev.orders],
-        quotations: [newQuote, ...prev.quotations],
+        quotations: newQuote ? [newQuote, ...prev.quotations] : prev.quotations,
         threads: [newThread, ...prev.threads],
       }));
       setSelectedOrderId(orderId);
-      setPendingQuoteForPayment(quoteId);
-      showToast(`Request ${orderId} submitted. Quotation ${quoteId} is ready.`, 'success');
-      return { orderId, quoteId };
+      setPendingQuoteForPayment(newQuote ? quoteId : null);
+      showToast(
+        newQuote
+          ? `Request ${orderId} submitted. Quotation ${quoteId} is ready.`
+          : `Request ${orderId} submitted for OHIS Cyber Space owner review.`,
+        'success'
+      );
+      return { orderId, quoteId: newQuote ? quoteId : null };
     },
     [
       isLiveBackend,
@@ -631,7 +907,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const approveAndPayOrder: AppContextValue['approveAndPayOrder'] = useCallback(
-    ({ orderId, quoteId, method, amount }) => {
+    async ({ orderId, quoteId, method, amount, paymentType = 'full' }) => {
+      if (isLiveBackend) {
+        try {
+          const init = (await authFetch('/api/payments/paystack/initialize', {
+            method: 'POST',
+            body: JSON.stringify({ orderId, quoteId, method, paymentType }),
+          })) as {
+            mode: 'live' | 'simulated';
+            reference: string;
+            authorizationUrl?: string;
+            amount: number;
+            paymentType: 'full' | 'deposit' | 'balance';
+          };
+
+          if (init.mode === 'live' && init.authorizationUrl) {
+            return { redirectUrl: init.authorizationUrl };
+          }
+
+          const verified = (await authFetch('/api/payments/paystack/verify', {
+            method: 'POST',
+            body: JSON.stringify({
+              orderId,
+              quoteId,
+              reference: init.reference,
+              method,
+              paymentType: init.paymentType,
+            }),
+          })) as { ok: boolean; receipt: PaymentReceipt };
+
+          await refreshWorkspace();
+          setSelectedOrderId(orderId);
+          setPendingQuoteForPayment(null);
+          showToast(
+            `Payment confirmed (${verified.receipt.ref}). Order ${orderId} is now in progress.`,
+            'success'
+          );
+          return { receipt: verified.receipt };
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not complete payment right now.',
+            'warning'
+          );
+          return {};
+        }
+      }
+
       const targetOrder = state.orders.find((o) => o.id === orderId);
       const ref = `PSK-${Math.floor(995000 + Math.random() * 4900)}`;
       const time = nowTimeLabel();
@@ -642,6 +963,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         quoteId,
         serviceTitle: targetOrder?.serviceTitle ?? 'Digital Service',
         method,
+        provider: 'manual',
+        paymentType,
         amount,
         status: 'Confirmed',
         date: `Today, ${time}`,
@@ -655,21 +978,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
         orders: prev.orders.map((o) => {
           if (o.id !== orderId) return o;
+          const total = o.amount ?? amount;
+          const nextPaid = Math.min(total, o.paidAmount + amount);
           return {
             ...o,
-            paidAmount: amount,
-            amount,
+            paidAmount: nextPaid,
+            amount: total,
             paystackRef: ref,
             stageIndex: Math.max(o.stageIndex, 6),
             statusLabel: 'Work in Progress',
+            actionRequiredBy: 'admin',
+            actionRequiredNote: undefined,
             timeline: [
               ...o.timeline,
-              {
-                stage: 4,
-                title: 'Quotation Approved',
-                detail: `Approved by ${o.customerName}.`,
-                timestamp: `Today, ${time}`,
-              },
               {
                 stage: 5,
                 title: 'Payment Confirmed',
@@ -690,9 +1011,95 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSelectedOrderId(orderId);
       setPendingQuoteForPayment(null);
       showToast(`Payment confirmed (${ref}). Order ${orderId} is now in progress.`, 'success');
-      return receipt;
+      return { receipt };
     },
-    [state.orders, showToast]
+    [isLiveBackend, authFetch, refreshWorkspace, state.orders, showToast]
+  );
+
+  const verifyPaystackReturn: AppContextValue['verifyPaystackReturn'] = useCallback(
+    async (orderId, reference) => {
+      if (!isLiveBackend) return null;
+      try {
+        const res = (await authFetch('/api/payments/paystack/verify', {
+          method: 'POST',
+          body: JSON.stringify({ orderId, reference, method: 'Paystack Card' }),
+        })) as { ok: boolean; receipt: PaymentReceipt };
+        await refreshWorkspace();
+        setSelectedOrderId(orderId);
+        showToast(`Paystack payment verified (${res.receipt.ref}).`, 'success');
+        return res.receipt;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Could not verify Paystack reference.',
+          'warning'
+        );
+        return null;
+      }
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const declineQuotation: AppContextValue['declineQuotation'] = useCallback(
+    async (quoteId, reason) => {
+      const trimmedReason = reason?.trim() || '';
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/quotations/${encodeURIComponent(quoteId)}/decline`, {
+            method: 'POST',
+            body: JSON.stringify({ reason: trimmedReason || undefined }),
+          });
+          await refreshWorkspace();
+          showToast(
+            `Quotation ${quoteId} declined. OHIS Cyber Space has been notified to review or adjust.`,
+            'info'
+          );
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not decline quotation right now.',
+            'warning'
+          );
+          return false;
+        }
+      }
+
+      const targetQuote = state.quotations.find((q) => q.id === quoteId);
+      const time = nowTimeLabel();
+      setState((prev) => ({
+        ...prev,
+        quotations: prev.quotations.map((q) =>
+          q.id === quoteId ? { ...q, status: 'Declined' } : q
+        ),
+        orders: prev.orders.map((o) =>
+          targetQuote && o.id === targetQuote.orderId
+            ? {
+                ...o,
+                stageIndex: 2,
+                statusLabel: 'Under Review',
+                actionRequiredBy: 'admin',
+                actionRequiredNote: trimmedReason
+                  ? `Customer declined quotation ${quoteId}: ${trimmedReason}`
+                  : `Customer declined quotation ${quoteId}.`,
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: 2,
+                    title: 'Quotation Declined by Customer',
+                    detail: trimmedReason || `Customer declined quotation ${quoteId}.`,
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      showToast(
+        `Quotation ${quoteId} declined. You can message OHIS Cyber Space to adjust scope.`,
+        'info'
+      );
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, state.quotations, showToast]
   );
 
   const uploadOrderFile: AppContextValue['uploadOrderFile'] = useCallback(
@@ -834,6 +1241,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
       showToast(`Revision request sent for ${orderId}.`, 'info');
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const respondOrderInfo: AppContextValue['respondOrderInfo'] = useCallback(
+    async (orderId, responseText) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/orders/${encodeURIComponent(orderId)}/respond-info`, {
+            method: 'POST',
+            body: JSON.stringify({ response: responseText }),
+          });
+          await refreshWorkspace();
+          showToast(`Your details were sent for ${orderId}.`, 'success');
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not send response.', 'warning');
+          return false;
+        }
+      }
+
+      const time = nowTimeLabel();
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                actionRequiredBy: 'admin',
+                actionRequiredNote: undefined,
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: o.stageIndex,
+                    title: 'Additional Information Provided',
+                    detail: responseText,
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      showToast(`Your details were sent for ${orderId}.`, 'success');
+      return true;
     },
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
@@ -1021,6 +1473,141 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Issued quote ${quoteId} (₦${amount.toLocaleString('en-NG')}) for ${orderId}.`, 'success');
     },
     [isLiveBackend, authFetch, refreshWorkspace, state.orders, state.quotations.length, showToast]
+  );
+
+  const adminApproveOrder: AppContextValue['adminApproveOrder'] = useCallback(
+    async (orderId, note) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/approve`, {
+            method: 'POST',
+            body: JSON.stringify({ note }),
+          });
+          await refreshWorkspace();
+          showToast(`Approved request ${orderId}.`, 'success');
+          return;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not approve request.', 'warning');
+          return;
+        }
+      }
+      const time = nowTimeLabel();
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                stageIndex: Math.max(2, o.stageIndex),
+                statusLabel: o.statusLabel === 'Declined' ? 'Under Review' : o.statusLabel,
+                declineReason: undefined,
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: Math.max(2, o.stageIndex),
+                    title: 'Request Approved',
+                    detail: note || 'Request approved by OHIS Cyber Space owner.',
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      showToast(`Approved request ${orderId}.`, 'success');
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const adminDeclineOrder: AppContextValue['adminDeclineOrder'] = useCallback(
+    async (orderId, reason) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/decline`, {
+            method: 'POST',
+            body: JSON.stringify({ reason }),
+          });
+          await refreshWorkspace();
+          showToast(`Declined request ${orderId} and notified customer.`, 'info');
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not decline request.', 'warning');
+          return false;
+        }
+      }
+      const time = nowTimeLabel();
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                statusLabel: 'Declined',
+                expectedDelivery: 'Declined',
+                declineReason: reason,
+                actionRequiredBy: 'none',
+                actionRequiredNote: undefined,
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: o.stageIndex,
+                    title: 'Request Declined',
+                    detail: reason,
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      showToast(`Declined request ${orderId}.`, 'info');
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const adminRequestMoreInfo: AppContextValue['adminRequestMoreInfo'] = useCallback(
+    async (orderId, note) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/request-info`, {
+            method: 'POST',
+            body: JSON.stringify({ note }),
+          });
+          await refreshWorkspace();
+          showToast(`Requested additional details from customer for ${orderId}.`, 'success');
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not send info request.', 'warning');
+          return false;
+        }
+      }
+      const time = nowTimeLabel();
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                actionRequiredBy: 'customer',
+                actionRequiredNote: note,
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: o.stageIndex,
+                    title: 'Additional Information Requested',
+                    detail: note,
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      showToast(`Requested additional details for ${orderId}.`, 'success');
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
 
   const adminAdvanceStage: AppContextValue['adminAdvanceStage'] = useCallback(
@@ -1406,6 +1993,140 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
 
+  const adminMarkEscalationRead = useCallback(
+    async (escId: string) => {
+      setState((prev) => ({
+        ...prev,
+        escalations: prev.escalations.map((e) =>
+          e.id === escId ? { ...e, adminRead: true } : e
+        ),
+      }));
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/escalations/${encodeURIComponent(escId)}/read`, {
+            method: 'PATCH',
+          });
+        } catch {
+          // Keep optimistic read state
+        }
+      }
+    },
+    [isLiveBackend, authFetch]
+  );
+
+  const adminMarkAllNotificationsRead = useCallback(async () => {
+    setState((prev) => ({
+      ...prev,
+      escalations: prev.escalations.map((e) => ({ ...e, adminRead: true })),
+    }));
+    if (isLiveBackend) {
+      try {
+        await authFetch('/api/admin/notifications/read-all', {
+          method: 'PATCH',
+        });
+      } catch {
+        // Keep optimistic read state
+      }
+    }
+  }, [isLiveBackend, authFetch]);
+
+  const adminUploadBrandLogo: AppContextValue['adminUploadBrandLogo'] = useCallback(
+    async (file) => {
+      const allowedTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
+      if (!allowedTypes.has(file.type)) {
+        const error = 'Please upload a PNG, JPG, or WebP logo image.';
+        showToast(error, 'warning');
+        return { ok: false, error };
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        const error = 'Logo image must be 2 MB or smaller.';
+        showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      if (isLiveBackend) {
+        try {
+          const token = await getToken();
+          if (!token) {
+            throw new Error('Your sign-in session is not ready yet. Please try again.');
+          }
+          const res = await fetch('/api/admin/branding/logo', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': file.type,
+              'X-File-Name': file.name,
+            },
+            body: file,
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            logoUrl?: string;
+            fileName?: string;
+            error?: string;
+          };
+          if (!res.ok || !data.logoUrl) {
+            throw new Error(data.error || 'Could not upload logo image.');
+          }
+          setBrandLogoUrl(data.logoUrl);
+          setBrandLogoFileName(data.fileName ?? file.name);
+          showToast('Brand logo updated across the entire website.', 'success');
+          return { ok: true };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Could not upload logo.';
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
+        }
+      }
+
+      // Local preview mode fallback
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read file.'));
+          reader.readAsDataURL(file);
+        });
+        window.localStorage.setItem('ohis_brand_logo_v1', dataUrl);
+        setBrandLogoUrl(dataUrl);
+        setBrandLogoFileName(file.name);
+        showToast('Brand logo updated across the website.', 'success');
+        return { ok: true };
+      } catch {
+        const error = 'Could not save logo image locally.';
+        showToast(error, 'warning');
+        return { ok: false, error };
+      }
+    },
+    [isLiveBackend, getToken, showToast]
+  );
+
+  const adminRemoveBrandLogo: AppContextValue['adminRemoveBrandLogo'] = useCallback(async () => {
+    if (isLiveBackend) {
+      try {
+        await authFetch('/api/admin/branding/logo', { method: 'DELETE' });
+        setBrandLogoUrl(null);
+        setBrandLogoFileName(null);
+        showToast('Reverted to the default OHIS Cyber Space brand mark.', 'info');
+        return true;
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Could not reset brand logo.',
+          'warning'
+        );
+        return false;
+      }
+    }
+    try {
+      window.localStorage.removeItem('ohis_brand_logo_v1');
+    } catch {
+      // ignore
+    }
+    setBrandLogoUrl(null);
+    setBrandLogoFileName(null);
+    showToast('Reverted to the default OHIS Cyber Space brand mark.', 'info');
+    return true;
+  }, [isLiveBackend, authFetch, showToast]);
+
   const resetDemoData = useCallback(() => {
     const fresh: PersistedState = {
       categories: CATEGORY_SUMMARIES,
@@ -1421,10 +2142,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('Workspace reset to default records.', 'info');
   }, [showToast]);
 
+  // Never leak offline placeholder records (`Amina Bello`, etc.) into a live signed-in account before sync finishes
+  const effectiveOrders = isLiveBackend && !workspaceSynced ? [] : state.orders;
+  const effectiveQuotations = isLiveBackend && !workspaceSynced ? [] : state.quotations;
+  const effectiveReceipts = isLiveBackend && !workspaceSynced ? [] : state.receipts;
+  const effectiveThreads = isLiveBackend && !workspaceSynced ? [] : state.threads;
+  const effectiveEscalations = isLiveBackend && !workspaceSynced ? [] : state.escalations;
+
   const customers = useMemo<CustomerSummary[]>(() => {
     if (liveCustomers) return liveCustomers;
     const map = new Map<string, CustomerSummary>();
-    for (const o of state.orders) {
+    for (const o of effectiveOrders) {
       const key = o.customerId || o.customerName;
       const existing = map.get(key);
       if (existing) {
@@ -1444,15 +2172,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
     return Array.from(map.values());
-  }, [liveCustomers, state.orders]);
+  }, [liveCustomers, effectiveOrders]);
 
   const teamMembers = useMemo<TeamMember[]>(() => {
     if (liveTeamMembers) return liveTeamMembers;
     return [
       {
-        clerkUserId: 'preview-owner',
+        clerkUserId: 'preview-owner-1',
         fullName: currentUserProfile?.fullName || 'OHIS Cyber Space Owner',
         email: currentUserProfile?.email || 'mularn622@gmail.com',
+        role: 'owner',
+        isProtectedOwner: true,
+        joinedAt: 'Primary Owner',
+      },
+      {
+        clerkUserId: 'preview-owner-2',
+        fullName: 'OHIS Cyber Space Co-Owner',
+        email: 'ohisemmy14@gmail.com',
         role: 'owner',
         isProtectedOwner: true,
         joinedAt: 'Primary Owner',
@@ -1461,17 +2197,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [liveTeamMembers, currentUserProfile]);
 
   const unreadMessagesCount = useMemo(
-    () => state.threads.reduce((sum, t) => sum + t.unreadCount, 0),
-    [state.threads]
+    () =>
+      effectiveThreads
+        .filter((t) =>
+          isLiveBackend && currentUserProfile
+            ? !t.customerId || t.customerId === currentUserProfile.clerkUserId
+            : true
+        )
+        .reduce((sum, t) => sum + t.unreadCount, 0),
+    [effectiveThreads, isLiveBackend, currentUserProfile]
   );
 
   const pendingQuotesCount = useMemo(
-    () => state.quotations.filter((q) => q.status === 'Awaiting Approval').length,
-    [state.quotations]
+    () =>
+      effectiveQuotations.filter(
+        (q) =>
+          q.status === 'Awaiting Approval' &&
+          (!isLiveBackend || !currentUserProfile || !q.customerId || q.customerId === currentUserProfile.clerkUserId)
+      ).length,
+    [effectiveQuotations, isLiveBackend, currentUserProfile]
+  );
+
+  const unreadAdminNotificationsCount = useMemo(
+    () => effectiveEscalations.filter((e) => e.status === 'Open' && !e.adminRead).length,
+    [effectiveEscalations]
   );
 
   const value: AppContextValue = {
-    ...state,
+    categories: state.categories,
+    services: state.services,
+    orders: effectiveOrders,
+    quotations: effectiveQuotations,
+    receipts: effectiveReceipts,
+    threads: effectiveThreads,
+    escalations: effectiveEscalations,
     customers,
     teamMembers,
     route,
@@ -1484,12 +2243,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast,
     unreadMessagesCount,
     pendingQuotesCount,
+    unreadAdminNotificationsCount,
     isLiveBackend,
+    workspaceSynced,
     currentUserProfile,
     isAdminUser,
+    ownerCustomerPreview,
+    supportContactContext,
+    requestHandoff,
     backendLoading,
     backendError,
+    brandLogoUrl,
+    brandLogoFileName,
     refreshWorkspace,
+    openPortal,
+    enterOwnerCustomerView,
+    exitOwnerCustomerView,
+    openContactSupport,
+    clearSupportContext,
+    openRequestWithHandoff,
+    clearRequestHandoff,
+    submitContactSupport,
     navigate,
     setSearchQuery,
     setSelectedCategory,
@@ -1497,13 +2271,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     submitServiceRequest,
     approveAndPayOrder,
+    verifyPaystackReturn,
+    declineQuotation,
     uploadOrderFile,
     downloadOrderFile,
     confirmOrderDelivery,
     requestOrderRevision,
+    respondOrderInfo,
     sendMessage,
     escalateToOwner,
     adminIssueQuote,
+    adminApproveOrder,
+    adminDeclineOrder,
+    adminRequestMoreInfo,
     adminAdvanceStage,
     adminSetOrderStage,
     adminSendReminder,
@@ -1515,7 +2295,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminDeleteService,
     adminUpdateServicePrice,
     adminResolveEscalation,
+    adminMarkEscalationRead,
+    adminMarkAllNotificationsRead,
     adminUpdateMemberRole,
+    adminUploadBrandLogo,
+    adminRemoveBrandLogo,
     resetDemoData,
   };
 

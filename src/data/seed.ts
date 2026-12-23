@@ -26,6 +26,8 @@ export const ASSETS = {
     'https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=1400&q=80',
   portalPreview: '/src/assets/images/portal_preview_1797875963846.jpg',
   avatarAmina: '/src/assets/images/avatar_amina_1797875965952.jpg',
+  aboutHero: '/src/assets/images/about_studio_hero_1798057961453.jpg',
+  howItWorksHero: '/src/assets/images/how_it_works_hero_1798058924673.jpg',
 };
 
 export const CATEGORY_SUMMARIES: ServiceCategoryItem[] = [
