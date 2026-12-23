@@ -86,26 +86,33 @@ function collectConfiguredKeys(): { label: string; key: string }[] {
   const candidates: { label: string; key: string }[] = [];
   const seen = new Set<string>();
 
-  const pushUnique = (label: string, rawVal?: string) => {
-    const trimmed = rawVal?.trim();
-    if (!trimmed || trimmed.length < 10) return;
-    if (seen.has(trimmed)) return;
-    seen.add(trimmed);
-    candidates.push({ label, key: trimmed });
+  const pushUnique = (rawVal?: string) => {
+    if (!rawVal) return;
+    const cleaned = rawVal.trim().replace(/^['"]+|['"]+$/g, '').trim();
+    if (!cleaned || cleaned.length < 10) return;
+    if (seen.has(cleaned)) return;
+    seen.add(cleaned);
+    candidates.push({ label: `Groq Key #${candidates.length + 1}`, key: cleaned });
   };
 
-  pushUnique('Groq Key #1', process.env.GROQ_API_KEY_1);
-  pushUnique('Groq Key #2', process.env.GROQ_API_KEY_2);
-  pushUnique('Groq Key #3', process.env.GROQ_API_KEY_3);
+  const pushCommaList = (rawList?: string) => {
+    if (!rawList) return;
+    // Strip outer quotes if the entire comma-separated env var was wrapped in quotes
+    const normalized = rawList.trim().replace(/^['"]+|['"]+$/g, '');
+    for (const part of normalized.split(/[,\n;]+/)) {
+      pushUnique(part);
+    }
+  };
 
-  // Optional numbered keys beyond 3 or comma-separated GROQ_API_KEYS or single GROQ_API_KEY
-  if (process.env.GROQ_API_KEYS) {
-    const split = process.env.GROQ_API_KEYS.split(',');
-    split.forEach((entry, idx) => {
-      pushUnique(`Groq Key #${candidates.length + idx + 1}`, entry);
-    });
-  }
-  pushUnique('Groq Primary Key', process.env.GROQ_API_KEY);
+  // Primary Vercel & server env variable: comma-separated GROQ_API_KEYS_
+  pushCommaList(process.env.GROQ_API_KEYS_);
+
+  // Secondary fallbacks for flexibility
+  pushCommaList(process.env.GROQ_API_KEYS);
+  pushUnique(process.env.GROQ_API_KEY_1);
+  pushUnique(process.env.GROQ_API_KEY_2);
+  pushUnique(process.env.GROQ_API_KEY_3);
+  pushUnique(process.env.GROQ_API_KEY);
 
   return candidates;
 }
@@ -322,7 +329,7 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
   if (slots.length === 0) {
     throw new GroqRotatorError(
       'NO_KEYS',
-      'No Groq API keys configured (GROQ_API_KEY_1, GROQ_API_KEY_2, GROQ_API_KEY_3).'
+      'No Groq API keys configured. Set comma-separated GROQ_API_KEYS_ in your environment variables.'
     );
   }
 

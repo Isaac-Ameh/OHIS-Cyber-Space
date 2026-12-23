@@ -1587,9 +1587,13 @@ export function createApiRouter(): Router {
         return;
       }
 
+      const hostHeader = req.get('host');
+      const vercelOrigin = process.env.VERCEL_URL?.trim()
+        ? `https://${process.env.VERCEL_URL.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')}`
+        : '';
       const appBaseUrl =
         process.env.APP_URL?.trim().replace(/\/+$/, '') ||
-        `${req.protocol}://${req.get('host')}`;
+        (hostHeader ? `${req.protocol}://${hostHeader}` : vercelOrigin);
       const callbackUrl = `${appBaseUrl}/#/payments?paystack_ref=${encodeURIComponent(
         reference
       )}&order_id=${encodeURIComponent(orderId)}`;
