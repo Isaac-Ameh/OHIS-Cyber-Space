@@ -1,45 +1,47 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserButton } from '@clerk/react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
   BarChart3,
   Bell,
-  Check,
   ClipboardList,
   Download,
-  Edit3,
   FileText,
   FolderOpen,
-  FolderPlus,
   Headset,
   LayoutDashboard,
   Mail,
   Menu,
   MessageSquare,
-  PauseCircle,
+  Paperclip,
   Phone,
-  PlayCircle,
   Plus,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
   Tag,
-  Trash2,
   Upload,
+  UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { BrandLogoManagerCard } from '../components/admin/BrandLogoManagerCard';
+import { BulkImportModal } from '../components/admin/BulkImportModal';
+import { CatalogueStudio } from '../components/admin/CatalogueStudio';
 import { CategoryEditorModal } from '../components/admin/CategoryEditorModal';
-import { OrderDetailDrawer } from '../components/admin/OrderDetailDrawer';
+import {
+  OrderDetailDrawer,
+  type AssignableStaffOption,
+} from '../components/admin/OrderDetailDrawer';
 import {
   ServiceEditorModal,
   type ServiceFormPayload,
 } from '../components/admin/ServiceEditorModal';
-import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
 import { formatNaira } from '../data/seed';
@@ -55,6 +57,16 @@ type AdminTab =
   | 'reports'
   | 'team';
 type OrderFilter = 'all' | 'needs-quote' | 'awaiting-payment' | 'in-progress' | 'completed';
+type AssignmentFilter = 'all' | 'unassigned' | 'mine' | 'staff';
+
+const STAFF_SPECIALTY_PRESETS = [
+  'Education & Exams',
+  'Academic Projects',
+  'Online Registrations',
+  'Document Typing & Editing',
+  'Graphics & Branding',
+  'Web & Tech Support',
+];
 
 const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
   overview: {
@@ -101,33 +113,49 @@ export function AdminDashboardPage() {
     escalations,
     customers,
     teamMembers,
+    staffInvites,
     currentUserProfile,
+    isOwnerUser,
+    tiersSchemaPending,
+    dismissTiersSchemaNotice,
+    dispatchSchemaPending,
+    dismissDispatchSchemaNotice,
     isLiveBackend,
     backendLoading,
     unreadAdminNotificationsCount,
     refreshWorkspace,
     enterOwnerCustomerView,
     navigate,
+    uploadOrderFile,
     downloadOrderFile,
     sendMessage,
+    syncThreadMessages,
     adminIssueQuote,
     adminApproveOrder,
     adminDeclineOrder,
     adminRequestMoreInfo,
     adminAdvanceStage,
     adminSetOrderStage,
+    adminAssignOrder,
+    adminClaimOrder,
     adminSendReminder,
     adminCreateCategory,
     adminUpdateCategory,
+    adminDeleteCategory,
+    adminReorderCategories,
     adminAddService,
     adminUpdateService,
     adminToggleServiceActive,
     adminDeleteService,
     adminUpdateServicePrice,
+    adminBulkImportCatalogue,
     adminResolveEscalation,
     adminMarkEscalationRead,
     adminMarkAllNotificationsRead,
     adminUpdateMemberRole,
+    adminUpdateMemberSpecialties,
+    adminInviteStaff,
+    adminRevokeStaffInvite,
   } = useApp();
   const { clerkConfigured, isSignedIn, paystackConfigured, emailConfigured } = useAppAuth();
 
@@ -157,26 +185,47 @@ export function AdminDashboardPage() {
   // Orders state
   const [orderSearch, setOrderSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('all');
+  const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>('all');
+  const [staffFilterUserId, setStaffFilterUserId] = useState<string>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [claimingOrderId, setClaimingOrderId] = useState<string | null>(null);
 
-  // Services & Categories state
-  const [serviceSearch, setServiceSearch] = useState('');
-  const [serviceCategoryFilter, setServiceCategoryFilter] = useState('All Categories');
-  const [serviceStatusFilter, setServiceStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  // Services & Categories Studio state
   const [serviceModalOpen, setServiceModalOpen] = useState(false);
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
+  const [serviceModalDefaultCategory, setServiceModalDefaultCategory] = useState<
+    string | undefined
+  >(undefined);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<ServiceCategoryItem | null>(null);
-  const [inlinePriceId, setInlinePriceId] = useState<string | null>(null);
-  const [inlinePriceVal, setInlinePriceVal] = useState('');
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkImportDefaultCategory, setBulkImportDefaultCategory] = useState<string | undefined>(
+    undefined
+  );
 
   // Customers state
   const [customerSearch, setCustomerSearch] = useState('');
 
   // Messages & Escalations state
   const [activeThreadId, setActiveThreadId] = useState<string>(threads[0]?.id ?? '');
+  const [threadSearch, setThreadSearch] = useState('');
+  const [threadScopeFilter, setThreadScopeFilter] = useState<'all' | 'mine' | 'unassigned'>('all');
   const [replyText, setReplyText] = useState('');
+  const [replyAttachmentName, setReplyAttachmentName] = useState<string | undefined>(undefined);
+  const [replyAttachmentFile, setReplyAttachmentFile] = useState<File | null>(null);
   const [sendingReply, setSendingReply] = useState(false);
+  const replyAttachRef = useRef<HTMLInputElement>(null);
+  const adminMessagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Staff Invite & Specialties state (Brand & Team tab)
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState<'staff' | 'owner'>('staff');
+  const [inviteSpecialties, setInviteSpecialties] = useState<string[]>(['Education & Exams']);
+  const [customSpecialtyInput, setCustomSpecialtyInput] = useState('');
+  const [invitingStaff, setInvitingStaff] = useState(false);
+  const [editingMemberSpecId, setEditingMemberSpecId] = useState<string | null>(null);
+  const [editingMemberSpecs, setEditingMemberSpecs] = useState<string[]>([]);
 
   // Centralized File & Delivery Center state
   const [fileKindFilter, setFileKindFilter] = useState<'all' | 'input' | 'deliverable'>('all');
@@ -191,10 +240,84 @@ export function AdminDashboardPage() {
     [orders, selectedOrderId]
   );
 
+  const myUserId = currentUserProfile?.clerkUserId ?? 'preview-owner-1';
+
+  const assignableStaffMembers = useMemo<AssignableStaffOption[]>(() => {
+    const activeByUser = new Map<string, number>();
+    orders.forEach((o) => {
+      if (o.stageIndex < 10 && o.statusLabel !== 'Declined' && o.assignedToUserId) {
+        activeByUser.set(o.assignedToUserId, (activeByUser.get(o.assignedToUserId) ?? 0) + 1);
+      }
+    });
+    return teamMembers
+      .filter((m) => m.role === 'owner' || m.role === 'staff')
+      .map((m) => ({
+        clerkUserId: m.clerkUserId,
+        fullName: m.fullName,
+        role: m.role === 'owner' ? 'owner' : 'staff',
+        specialties: m.specialties ?? [],
+        activeCount: activeByUser.get(m.clerkUserId) ?? 0,
+      }));
+  }, [teamMembers, orders]);
+
+  const filteredThreads = useMemo(() => {
+    const q = threadSearch.trim().toLowerCase();
+    return threads.filter((t) => {
+      if (threadScopeFilter === 'mine' && t.assignedToUserId !== myUserId) return false;
+      if (threadScopeFilter === 'unassigned' && Boolean(t.assignedToUserId)) return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.eyebrow.toLowerCase().includes(q) ||
+        (t.assignedTo || '').toLowerCase().includes(q) ||
+        t.messages.some((m) => m.text.toLowerCase().includes(q))
+      );
+    });
+  }, [threads, threadSearch, threadScopeFilter, myUserId]);
+
   const activeThread = useMemo(
-    () => threads.find((t) => t.id === activeThreadId) ?? threads[0] ?? null,
-    [threads, activeThreadId]
+    () =>
+      threads.find((t) => t.id === activeThreadId) ??
+      filteredThreads[0] ??
+      threads[0] ??
+      null,
+    [threads, filteredThreads, activeThreadId]
   );
+
+  // Live 5s delta sync for active Admin conversation when Messages tab is open
+  const activeAdminThreadId = activeThread?.id ?? '';
+  const activeAdminMsgCount = activeThread?.messages.length ?? 0;
+
+  useEffect(() => {
+    if (!isLiveBackend || activeTab !== 'messages' || !activeAdminThreadId) return;
+    void syncThreadMessages(activeAdminThreadId);
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncThreadMessages(activeAdminThreadId);
+      }
+    }, 5_000);
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        void syncThreadMessages(activeAdminThreadId);
+      }
+    };
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [isLiveBackend, activeTab, activeAdminThreadId, syncThreadMessages]);
+
+  useEffect(() => {
+    if (activeTab === 'messages') {
+      adminMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [activeTab, activeAdminThreadId, activeAdminMsgCount]);
 
   // KPI metrics
   const pendingReviewOrders = useMemo(
@@ -204,6 +327,14 @@ export function AdminDashboardPage() {
   const ongoingOrders = useMemo(
     () => orders.filter((o) => o.stageIndex < 10),
     [orders]
+  );
+  const unassignedOrdersCount = useMemo(
+    () => orders.filter((o) => !o.assignedToUserId && o.stageIndex < 10).length,
+    [orders]
+  );
+  const myAssignedOrdersCount = useMemo(
+    () => orders.filter((o) => o.assignedToUserId === myUserId && o.stageIndex < 10).length,
+    [orders, myUserId]
   );
   const openEscalations = useMemo(
     () => escalations.filter((e) => e.status === 'Open'),
@@ -225,32 +356,26 @@ export function AdminDashboardPage() {
       if (orderFilter === 'awaiting-payment' && o.statusLabel !== 'Awaiting Payment') return false;
       if (orderFilter === 'in-progress' && (o.stageIndex < 4 || o.stageIndex >= 10)) return false;
       if (orderFilter === 'completed' && o.stageIndex !== 10) return false;
+
+      if (assignmentFilter === 'unassigned' && Boolean(o.assignedToUserId)) return false;
+      if (assignmentFilter === 'mine' && o.assignedToUserId !== myUserId) return false;
+      if (assignmentFilter === 'staff') {
+        if (staffFilterUserId !== 'all') {
+          if (o.assignedToUserId !== staffFilterUserId) return false;
+        } else if (!o.assignedToUserId || o.assignedToUserId === myUserId) {
+          return false;
+        }
+      }
+
       if (!q) return true;
       return (
         o.id.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
-        o.serviceTitle.toLowerCase().includes(q)
+        o.serviceTitle.toLowerCase().includes(q) ||
+        (o.assignedToName || '').toLowerCase().includes(q)
       );
     });
-  }, [orders, orderSearch, orderFilter]);
-
-  const filteredServices = useMemo(() => {
-    const q = serviceSearch.trim().toLowerCase();
-    return services.filter((s) => {
-      const active = s.isActive !== false;
-      if (serviceStatusFilter === 'active' && !active) return false;
-      if (serviceStatusFilter === 'paused' && active) return false;
-      if (serviceCategoryFilter !== 'All Categories' && s.category !== serviceCategoryFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        s.name.toLowerCase().includes(q) ||
-        s.shortSubtitle.toLowerCase().includes(q) ||
-        s.category.toLowerCase().includes(q)
-      );
-    });
-  }, [services, serviceSearch, serviceCategoryFilter, serviceStatusFilter]);
+  }, [orders, orderSearch, orderFilter, assignmentFilter, staffFilterUserId, myUserId]);
 
   const filteredCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
@@ -401,15 +526,118 @@ export function AdminDashboardPage() {
     return adminAddService(payload);
   };
 
+  const handleDuplicateService = async (srv: ServiceItem): Promise<void> => {
+    await adminAddService({
+      name: `${srv.name} (Copy)`,
+      shortSubtitle: srv.shortSubtitle,
+      category: srv.category,
+      quoteMode: srv.quoteMode,
+      turnaround: srv.turnaround,
+      turnaroundHours: srv.turnaroundHours,
+      basePrice: srv.basePrice,
+      expressFee: srv.expressFee,
+      expressLabel: srv.expressLabel,
+      perPagePrice: srv.perPagePrice ?? 0,
+      complexSurcharge: srv.complexSurcharge ?? 0,
+      approvalRequired: Boolean(srv.approvalRequired),
+      allowDeposit: Boolean(srv.allowDeposit),
+      depositPercent: srv.depositPercent ?? 50,
+      includedRevisions: srv.includedRevisions ?? 2,
+      revisionPolicy: srv.revisionPolicy ?? '',
+      description: srv.description,
+      included: srv.included.map((item) => ({ ...item })),
+      requiredDocs: [...srv.requiredDocs],
+      addons: srv.addons.map((a, idx) => ({
+        ...a,
+        id: `addon-copy-${Date.now()}-${idx}`,
+      })),
+      pricingTiers: (srv.pricingTiers ?? []).map((t, idx) => ({
+        ...t,
+        id: `tier-copy-${Date.now()}-${idx}`,
+        features: [...(t.features ?? [])],
+      })),
+      iconKey: srv.iconKey,
+      featured: false,
+    });
+  };
+
   const handleReplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeThread || !replyText.trim()) return;
+    if (!activeThread || (!replyText.trim() && !replyAttachmentName)) return;
     setSendingReply(true);
     try {
-      await sendMessage(activeThread.id, replyText.trim(), undefined, true);
+      if (activeThread.orderId && replyAttachmentFile && replyAttachmentName) {
+        const sizeKb = Math.max(1, Math.round(replyAttachmentFile.size / 1024));
+        await uploadOrderFile(
+          activeThread.orderId,
+          {
+            id: `file-admin-chat-${Date.now()}`,
+            name: replyAttachmentName,
+            sizeLabel: sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`,
+            uploadedBy: 'admin',
+            kind: 'deliverable',
+            uploadedAt: 'Just now',
+          },
+          replyAttachmentFile
+        );
+      }
+      await sendMessage(
+        activeThread.id,
+        replyText.trim() || `Shared file: ${replyAttachmentName}`,
+        replyAttachmentName,
+        true
+      );
       setReplyText('');
+      setReplyAttachmentName(undefined);
+      setReplyAttachmentFile(null);
     } finally {
       setSendingReply(false);
+    }
+  };
+
+  const handleOpenOrderChat = (orderId: string) => {
+    const matchingThread = threads.find((t) => t.orderId === orderId);
+    if (matchingThread) {
+      setActiveThreadId(matchingThread.id);
+    }
+    setSelectedOrderId(null);
+    handleTabSelect('messages');
+  };
+
+  const toggleInviteSpecialty = (spec: string) => {
+    setInviteSpecialties((prev) =>
+      prev.includes(spec) ? prev.filter((item) => item !== spec) : [...prev, spec]
+    );
+  };
+
+  const handleAddCustomSpecialty = () => {
+    const clean = customSpecialtyInput.trim();
+    if (!clean) return;
+    if (!inviteSpecialties.includes(clean)) {
+      setInviteSpecialties((prev) => [...prev, clean].slice(0, 8));
+    }
+    setCustomSpecialtyInput('');
+  };
+
+  const handleInviteStaffSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    setInvitingStaff(true);
+    try {
+      const res = await adminInviteStaff({
+        email: inviteEmail.trim(),
+        fullName: inviteName.trim() || undefined,
+        role: inviteRole,
+        specialties: inviteSpecialties,
+      });
+      if (res.ok) {
+        setInviteEmail('');
+        setInviteName('');
+        setInviteRole('staff');
+        setInviteSpecialties(['Education & Exams']);
+      }
+    } finally {
+      setInvitingStaff(false);
     }
   };
 
@@ -758,18 +986,21 @@ export function AdminDashboardPage() {
                 <RefreshCw className={`w-4 h-4 ${backendLoading ? 'animate-spin' : ''}`} />
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setEditingService(null);
-                setServiceModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[#00516E] transition-colors"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">New Service</span>
-              <span className="sm:hidden">New</span>
-            </button>
+            {isOwnerUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingService(null);
+                  setServiceModalDefaultCategory(undefined);
+                  setServiceModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 hover:bg-[#00516E] transition-colors"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">New Service</span>
+                <span className="sm:hidden">New</span>
+              </button>
+            )}
             {clerkConfigured && isSignedIn && (
               <div className="hidden sm:flex items-center pl-2 border-l border-slate-200">
                 <UserButton />
@@ -780,6 +1011,35 @@ export function AdminDashboardPage() {
 
         {/* Active Tab Viewport */}
         <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
+          {dispatchSchemaPending && isOwnerUser && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-start justify-between gap-3 text-xs text-amber-950">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">
+                    One-time database update needed for Staff Invites &amp; Order Dispatch
+                  </p>
+                  <p className="text-amber-900/90 mt-0.5">
+                    Run{' '}
+                    <span className="font-mono font-semibold">
+                      supabase/migrations/005_staff_dispatch_and_live_messaging.sql
+                    </span>{' '}
+                    in your Supabase SQL Editor so staff pre-approvals, specialty tags, and order
+                    assignments persist across sessions.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss migration notice"
+                onClick={dismissDispatchSchemaNotice}
+                className="p-1 rounded-lg text-amber-800 hover:bg-amber-100 shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {/* ================================================================
               TAB 1: OVERVIEW
              ================================================================ */}
@@ -978,43 +1238,79 @@ export function AdminDashboardPage() {
           )}
 
           {/* ================================================================
-              TAB 2: ORDERS & FULFILLMENT
+              TAB 2: ORDERS & FULFILLMENT (WITH STAFF DISPATCH & CLAIM QUEUE)
              ================================================================ */}
           {activeTab === 'orders' && (
             <section className="space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter orders by status">
-                  {(
-                    [
-                      { key: 'all', label: `All (${orders.length})` },
-                      { key: 'needs-quote', label: `Needs Quote (${pendingReviewOrders.length})` },
-                      {
-                        key: 'awaiting-payment',
-                        label: `Awaiting Payment (${orders.filter((o) => o.statusLabel === 'Awaiting Payment').length})`,
-                      },
-                      {
-                        key: 'in-progress',
-                        label: `In Progress (${orders.filter((o) => o.stageIndex >= 4 && o.stageIndex < 10).length})`,
-                      },
-                      {
-                        key: 'completed',
-                        label: `Completed (${orders.filter((o) => o.stageIndex === 10).length})`,
-                      },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => setOrderFilter(item.key)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap transition-colors ${
-                        orderFilter === item.key
-                          ? 'bg-[#0B192C] text-white'
-                          : 'bg-white border border-slate-200 text-slate-600 hover:border-[#00668A]'
-                      }`}
+              {/* Assignment & Queue Scope Bar */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter orders by assignment">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssignmentFilter('all');
+                      setStaffFilterUserId('all');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                      assignmentFilter === 'all'
+                        ? 'bg-[#00668A] text-white'
+                        : 'bg-[#F8FBFE] border border-slate-200 text-slate-600 hover:border-[#00668A]'
+                    }`}
+                  >
+                    {isOwnerUser ? `All Orders (${orders.length})` : `All Visible (${orders.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssignmentFilter('mine');
+                      setStaffFilterUserId('all');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                      assignmentFilter === 'mine'
+                        ? 'bg-[#00668A] text-white'
+                        : 'bg-[#F8FBFE] border border-slate-200 text-slate-600 hover:border-[#00668A]'
+                    }`}
+                  >
+                    My Assigned ({myAssignedOrdersCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssignmentFilter('unassigned');
+                      setStaffFilterUserId('all');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                      assignmentFilter === 'unassigned'
+                        ? 'bg-[#00668A] text-white'
+                        : 'bg-[#F8FBFE] border border-slate-200 text-slate-600 hover:border-[#00668A]'
+                    }`}
+                  >
+                    Unassigned Queue ({unassignedOrdersCount})
+                  </button>
+                  {isOwnerUser && assignableStaffMembers.length > 1 && (
+                    <select
+                      aria-label="Filter by assigned team member"
+                      value={assignmentFilter === 'staff' ? staffFilterUserId : ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) {
+                          setAssignmentFilter('all');
+                          setStaffFilterUserId('all');
+                        } else {
+                          setAssignmentFilter('staff');
+                          setStaffFilterUserId(val);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
                     >
-                      {item.label}
-                    </button>
-                  ))}
+                      <option value="">Filter by Team Member...</option>
+                      {assignableStaffMembers.map((m) => (
+                        <option key={m.clerkUserId} value={m.clerkUserId}>
+                          {m.fullName} ({m.activeCount} active)
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <label className="relative flex items-center md:w-72">
@@ -1023,10 +1319,45 @@ export function AdminDashboardPage() {
                     type="search"
                     value={orderSearch}
                     onChange={(e) => setOrderSearch(e.target.value)}
-                    placeholder="Search Order ID, customer, service..."
-                    className="w-full pl-9 pr-3.5 py-2 rounded-[10px] bg-white border border-slate-200 text-xs sm:text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                    placeholder="Search Order ID, customer, handler..."
+                    className="w-full pl-9 pr-3.5 py-2 rounded-[10px] bg-[#F8FBFE] border border-slate-200 text-xs sm:text-sm text-[#0B192C] focus:bg-white focus:border-[#00668A] focus:outline-none"
                   />
                 </label>
+              </div>
+
+              {/* Status Stage Filter Row */}
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter orders by status">
+                {(
+                  [
+                    { key: 'all', label: `Any Stage (${orders.length})` },
+                    { key: 'needs-quote', label: `Needs Quote (${pendingReviewOrders.length})` },
+                    {
+                      key: 'awaiting-payment',
+                      label: `Awaiting Payment (${orders.filter((o) => o.statusLabel === 'Awaiting Payment').length})`,
+                    },
+                    {
+                      key: 'in-progress',
+                      label: `In Progress (${orders.filter((o) => o.stageIndex >= 4 && o.stageIndex < 10).length})`,
+                    },
+                    {
+                      key: 'completed',
+                      label: `Completed (${orders.filter((o) => o.stageIndex === 10).length})`,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => setOrderFilter(item.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums whitespace-nowrap transition-colors ${
+                      orderFilter === item.key
+                        ? 'bg-[#0B192C] text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:border-[#00668A]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
 
               <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
@@ -1049,6 +1380,9 @@ export function AdminDashboardPage() {
                         </th>
                         <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
                           Service
+                        </th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
+                          Assigned To
                         </th>
                         <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
                           Quote
@@ -1081,6 +1415,54 @@ export function AdminDashboardPage() {
                               {order.files.length === 1 ? 'file' : 'files'}
                             </p>
                           </td>
+                          <td className="px-5 py-3.5 whitespace-nowrap">
+                            {isOwnerUser ? (
+                              <select
+                                aria-label={`Assign ${order.id}`}
+                                value={order.assignedToUserId ?? ''}
+                                onChange={(e) =>
+                                  void adminAssignOrder(order.id, e.target.value || null)
+                                }
+                                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:border-[#00668A] focus:outline-none ${
+                                  order.assignedToUserId
+                                    ? 'border-slate-200 bg-white text-[#0B192C]'
+                                    : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                                }`}
+                              >
+                                <option value="">Unassigned Queue</option>
+                                {assignableStaffMembers.map((m) => (
+                                  <option key={m.clerkUserId} value={m.clerkUserId}>
+                                    {m.fullName} ({m.activeCount})
+                                  </option>
+                                ))}
+                              </select>
+                            ) : order.assignedToUserId ? (
+                              <span className="text-xs font-semibold text-[#00668A]">
+                                {order.assignedToUserId === myUserId
+                                  ? 'Assigned to You'
+                                  : order.assignedToName || 'Assigned'}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={claimingOrderId === order.id}
+                                onClick={async () => {
+                                  setClaimingOrderId(order.id);
+                                  try {
+                                    await adminClaimOrder(order.id);
+                                  } finally {
+                                    setClaimingOrderId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-55"
+                              >
+                                <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>
+                                  {claimingOrderId === order.id ? 'Claiming...' : 'Claim Order'}
+                                </span>
+                              </button>
+                            )}
+                          </td>
                           <td className="px-5 py-3.5 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap text-[#0B192C]">
                             {order.amount !== null ? formatNaira(order.amount) : 'Pending'}
                           </td>
@@ -1110,317 +1492,37 @@ export function AdminDashboardPage() {
           )}
 
           {/* ================================================================
-              TAB 3: SERVICES & PRICING MANAGER (UNLIMITED SERVICES & CATEGORIES)
+              TAB 3: OWNER CATALOGUE STUDIO (CATEGORY-FIRST + BULK IMPORTER)
              ================================================================ */}
           {activeTab === 'services' && (
-            <div className="space-y-6">
-              {/* Categories Management Strip */}
-              <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-base font-bold text-[#0B192C]">
-                      Service Categories ({categories.length})
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Add unlimited categories. Click any category to filter services, or edit its title and cover image.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingCategory(null);
-                      setCategoryModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
-                  >
-                    <FolderPlus className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
-                    <span>New Category</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setServiceCategoryFilter('All Categories')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                      serviceCategoryFilter === 'All Categories'
-                        ? 'bg-[#0B192C] text-white'
-                        : 'bg-[#F8FBFE] border border-slate-200 text-slate-600 hover:border-[#00668A]'
-                    }`}
-                  >
-                    All Categories ({services.length})
-                  </button>
-                  {categories.map((cat) => {
-                    const count = services.filter((s) => s.category === cat.name).length;
-                    const active = serviceCategoryFilter === cat.name;
-                    return (
-                      <div
-                        key={cat.id || cat.name}
-                        className={`inline-flex items-center rounded-lg border overflow-hidden ${
-                          active
-                            ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                            : 'bg-[#F8FBFE] text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setServiceCategoryFilter(cat.name)}
-                          className="px-3 py-1.5 text-xs font-semibold flex items-center gap-1.5 hover:opacity-90"
-                        >
-                          <span>{cat.name}</span>
-                          <span
-                            className={`font-mono text-[11px] tabular-nums ${
-                              active ? 'text-[#38BDF8]' : 'text-slate-400'
-                            }`}
-                          >
-                            {count}
-                          </span>
-                          {cat.isActive === false && (
-                            <span className="text-[10px] text-amber-500">· Hidden</span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Edit ${cat.name}`}
-                          onClick={() => {
-                            setEditingCategory(cat);
-                            setCategoryModalOpen(true);
-                          }}
-                          className={`px-2 py-1.5 border-l ${
-                            active
-                              ? 'border-white/15 text-slate-300 hover:text-white'
-                              : 'border-slate-200 text-slate-400 hover:text-[#00668A]'
-                          }`}
-                        >
-                          <Edit3 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Services Toolbar & Table */}
-              <section className="space-y-4">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="relative flex items-center w-full sm:w-72">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
-                      <input
-                        type="search"
-                        value={serviceSearch}
-                        onChange={(e) => setServiceSearch(e.target.value)}
-                        placeholder="Search services..."
-                        className="w-full pl-9 pr-3.5 py-2 rounded-[10px] bg-white border border-slate-200 text-xs sm:text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
-                      />
-                    </label>
-                    <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-[10px] p-1">
-                      {(['all', 'active', 'paused'] as const).map((status) => (
-                        <button
-                          key={status}
-                          type="button"
-                          onClick={() => setServiceStatusFilter(status)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-semibold capitalize transition-colors ${
-                            serviceStatusFilter === status
-                              ? 'bg-[#0B192C] text-white'
-                              : 'text-slate-600 hover:text-[#0B192C]'
-                          }`}
-                        >
-                          {status}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-slate-500">
-                    Price edits sync to new requests &amp; OHIS AI · existing orders keep quoted amounts.
-                  </p>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
-                  {filteredServices.length === 0 ? (
-                    <div className="p-12 text-center space-y-3">
-                      <p className="text-sm font-semibold text-[#0B192C]">
-                        No services in this view yet
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingService(null);
-                          setServiceModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E]"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add First Service</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <table className="w-full text-left border-collapse">
-                      <thead className="bg-[#F8FBFE] border-b border-slate-200">
-                        <tr>
-                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
-                            Service
-                          </th>
-                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
-                            Category &amp; Mode
-                          </th>
-                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
-                            Base Price (Click to Edit)
-                          </th>
-                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap">
-                            Status
-                          </th>
-                          <th className="px-5 py-3 text-xs font-semibold text-slate-500 whitespace-nowrap text-right">
-                            Manage
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-sm">
-                        {filteredServices.map((srv) => {
-                          const isActive = srv.isActive !== false;
-                          const isInlineEditing = inlinePriceId === srv.id;
-                          return (
-                            <tr
-                              key={srv.id}
-                              className={`hover:bg-[#F8FBFE] transition-colors ${
-                                !isActive ? 'opacity-65' : ''
-                              }`}
-                            >
-                              <td className="px-5 py-3.5">
-                                <div className="flex items-start gap-3">
-                                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#F0F9FF] text-[#00668A] shrink-0 mt-0.5">
-                                    <ServiceIcon iconKey={srv.iconKey} className="w-4 h-4" />
-                                  </span>
-                                  <div className="min-w-0">
-                                    <p className="font-semibold text-[#0B192C] leading-snug">
-                                      {srv.name}
-                                    </p>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                      {srv.shortSubtitle} · {srv.turnaround}
-                                      {srv.addons.length > 0
-                                        ? ` · ${srv.addons.length} ${
-                                            srv.addons.length === 1 ? 'add-on' : 'add-ons'
-                                          }`
-                                        : ''}
-                                    </p>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-5 py-3.5 whitespace-nowrap">
-                                <p className="text-xs font-semibold text-[#0B192C]">{srv.category}</p>
-                                <p className="text-[11px] text-slate-500 mt-0.5">
-                                  {srv.quoteMode}
-                                  {srv.expressFee > 0
-                                    ? ` · Express +${formatNaira(srv.expressFee)}`
-                                    : ''}
-                                </p>
-                              </td>
-                              <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                                {isInlineEditing ? (
-                                  <form
-                                    className="inline-flex items-center gap-1.5 justify-end"
-                                    onSubmit={(e) => {
-                                      e.preventDefault();
-                                      const parsed = Number(inlinePriceVal.replace(/[^0-9]/g, ''));
-                                      if (parsed >= 100) {
-                                        void adminUpdateServicePrice(srv.id, parsed);
-                                      }
-                                      setInlinePriceId(null);
-                                    }}
-                                  >
-                                    <input
-                                      type="number"
-                                      min={100}
-                                      step={100}
-                                      autoFocus
-                                      value={inlinePriceVal}
-                                      onChange={(e) => setInlinePriceVal(e.target.value)}
-                                      className="w-24 px-2 py-1 rounded-md border border-[#00668A] font-mono text-xs tabular-nums text-right focus:outline-none"
-                                    />
-                                    <button
-                                      type="submit"
-                                      aria-label="Save price"
-                                      className="p-1.5 rounded-md bg-[#00668A] text-white"
-                                    >
-                                      <Check className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-label="Cancel price edit"
-                                      onClick={() => setInlinePriceId(null)}
-                                      className="p-1.5 rounded-md border border-slate-200 text-slate-500"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </form>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setInlinePriceId(srv.id);
-                                      setInlinePriceVal(String(srv.basePrice));
-                                    }}
-                                    className="font-mono text-sm font-bold text-[#00668A] tabular-nums hover:underline"
-                                  >
-                                    {srv.quoteMode === 'Owner Quote'
-                                      ? `From ${formatNaira(srv.basePrice)}`
-                                      : formatNaira(srv.basePrice)}
-                                  </button>
-                                )}
-                              </td>
-                              <td className="px-5 py-3.5 whitespace-nowrap">
-                                <span
-                                  className={`text-xs font-semibold ${
-                                    isActive ? 'text-[#16A34A]' : 'text-slate-400'
-                                  }`}
-                                >
-                                  {isActive ? 'Active' : 'Paused'}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingService(srv);
-                                      setServiceModalOpen(true);
-                                    }}
-                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A]"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title={isActive ? 'Pause service' : 'Activate service'}
-                                    onClick={() => void adminToggleServiceActive(srv.id, !isActive)}
-                                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-[#00668A] hover:text-[#00668A]"
-                                  >
-                                    {isActive ? (
-                                      <PauseCircle className="w-4 h-4" />
-                                    ) : (
-                                      <PlayCircle className="w-4 h-4" />
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Remove or archive service"
-                                    onClick={() => void adminDeleteService(srv.id)}
-                                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-400 hover:border-red-300 hover:text-red-600"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              </section>
-            </div>
+            <CatalogueStudio
+              isOwner={isOwnerUser}
+              categories={categories}
+              services={services}
+              tiersSchemaPending={tiersSchemaPending}
+              onDismissTiersSchemaNotice={dismissTiersSchemaNotice}
+              onCreateCategory={adminCreateCategory}
+              onEditCategoryModal={(cat) => {
+                setEditingCategory(cat);
+                setCategoryModalOpen(true);
+              }}
+              onDeleteCategory={adminDeleteCategory}
+              onReorderCategories={adminReorderCategories}
+              onAddServiceQuick={adminAddService}
+              onOpenServiceModal={(srv, defaultCat) => {
+                setEditingService(srv);
+                setServiceModalDefaultCategory(defaultCat);
+                setServiceModalOpen(true);
+              }}
+              onUpdateServicePrice={adminUpdateServicePrice}
+              onToggleServiceActive={adminToggleServiceActive}
+              onDeleteService={adminDeleteService}
+              onDuplicateService={handleDuplicateService}
+              onOpenBulkImport={(defaultCat) => {
+                setBulkImportDefaultCategory(defaultCat);
+                setBulkImportOpen(true);
+              }}
+            />
           )}
 
           {/* ================================================================
@@ -1640,54 +1742,119 @@ export function AdminDashboardPage() {
                 </section>
               )}
 
-              {/* Two-Pane Conversation Workspace */}
-              <section className="grid grid-cols-1 lg:grid-cols-12 bg-white border border-slate-200 rounded-2xl overflow-hidden min-h-[460px]">
-                <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 divide-y divide-slate-100">
-                  {threads.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-500">
-                      No active customer threads yet.
-                    </div>
-                  ) : (
-                    threads.map((t) => {
-                      const selected = activeThread?.id === t.id;
-                      return (
+              {/* Two-Pane Live Conversation Workspace */}
+              <section className="grid grid-cols-1 lg:grid-cols-12 bg-white border border-slate-200 rounded-2xl overflow-hidden min-h-[520px]">
+                <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col">
+                  <div className="p-3.5 border-b border-slate-200 bg-[#F8FBFE] space-y-2.5">
+                    <label className="relative flex items-center">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={threadSearch}
+                        onChange={(e) => setThreadSearch(e.target.value)}
+                        placeholder="Search order or customer..."
+                        className="w-full pl-8 pr-3 py-2 rounded-lg bg-white border border-slate-200 text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                      />
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'mine', label: 'Assigned to Me' },
+                          { id: 'unassigned', label: 'Unassigned' },
+                        ] as const
+                      ).map((tab) => (
                         <button
-                          key={t.id}
+                          key={tab.id}
                           type="button"
-                          onClick={() => setActiveThreadId(t.id)}
-                          className={`w-full text-left px-5 py-4 transition-colors ${
-                            selected ? 'bg-[#F0F9FF]' : 'hover:bg-[#F8FBFE]'
+                          onClick={() => setThreadScopeFilter(tab.id)}
+                          className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            threadScopeFilter === tab.id
+                              ? 'bg-[#0B192C] text-white'
+                              : 'bg-white border border-slate-200 text-slate-600 hover:border-[#00668A]'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[11px] font-semibold text-[#00668A]">
-                              {t.eyebrow}
-                            </span>
-                            <span className="text-[11px] text-slate-400">{t.lastUpdated}</span>
-                          </div>
-                          <p className="text-sm font-semibold text-[#0B192C] truncate mt-1">
-                            {t.title}
-                          </p>
-                          <p className="text-xs text-slate-500 truncate mt-0.5">{t.subtitle}</p>
+                          {tab.label}
                         </button>
-                      );
-                    })
-                  )}
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 overflow-y-auto max-h-[460px] flex-1">
+                    {filteredThreads.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500">
+                        No conversations match this filter.
+                      </div>
+                    ) : (
+                      filteredThreads.map((t) => {
+                        const selected = activeThread?.id === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setActiveThreadId(t.id)}
+                            className={`w-full text-left px-4 py-3.5 transition-colors ${
+                              selected ? 'bg-[#F0F9FF]' : 'hover:bg-[#F8FBFE]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-[#00668A] truncate">
+                                {t.eyebrow}
+                              </span>
+                              <span className="text-[11px] text-slate-400 shrink-0">
+                                {t.lastUpdated}
+                              </span>
+                            </div>
+                            <p className="text-sm font-semibold text-[#0B192C] truncate mt-1">
+                              {t.title}
+                            </p>
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              {t.assignedTo ? `Handler: ${t.assignedTo}` : t.subtitle}
+                            </p>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
 
                 <div className="lg:col-span-8 flex flex-col">
                   {activeThread ? (
                     <>
-                      <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE]">
-                        <p className="font-mono text-[11px] font-semibold text-[#00668A]">
-                          {activeThread.eyebrow}
-                        </p>
-                        <h3 className="text-sm font-bold text-[#0B192C] mt-0.5">
-                          {activeThread.title}
-                        </h3>
+                      <div className="px-5 sm:px-6 py-4 border-b border-slate-200 bg-[#F8FBFE] flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-mono text-[11px] font-semibold text-[#00668A]">
+                            {activeThread.eyebrow}
+                            {activeThread.assignedTo ? ` · ${activeThread.assignedTo}` : ''}
+                          </p>
+                          <h3 className="text-sm font-bold text-[#0B192C] mt-0.5 truncate">
+                            {activeThread.title}
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isLiveBackend && (
+                            <button
+                              type="button"
+                              aria-label="Sync messages now"
+                              onClick={() => void syncThreadMessages(activeThread.id)}
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-500 hover:border-[#00668A] hover:text-[#00668A]"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          {activeThread.orderId && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderId(activeThread.orderId!)}
+                              className="px-3 py-1.5 rounded-lg bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#00668A] transition-colors whitespace-nowrap"
+                            >
+                              Open Order
+                            </button>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex-1 p-6 space-y-3 overflow-y-auto max-h-[380px]">
+                      <div className="flex-1 p-5 sm:p-6 space-y-3 overflow-y-auto max-h-[390px]">
                         {activeThread.messages.map((msg) => {
                           const isOwnerMsg = msg.sender === 'specialist';
                           return (
@@ -1696,7 +1863,7 @@ export function AdminDashboardPage() {
                               className={`flex flex-col ${isOwnerMsg ? 'items-end' : 'items-start'}`}
                             >
                               <div
-                                className={`max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                                   isOwnerMsg
                                     ? 'bg-[#0B192C] text-white'
                                     : msg.sender === 'assistant'
@@ -1712,31 +1879,83 @@ export function AdminDashboardPage() {
                                   {msg.senderLabel} · {msg.timestamp}
                                 </p>
                                 <p className="whitespace-pre-wrap">{msg.text}</p>
+                                {msg.attachmentName && (
+                                  <p
+                                    className={`text-xs font-mono mt-1.5 ${
+                                      isOwnerMsg ? 'text-sky-200' : 'text-slate-500'
+                                    }`}
+                                  >
+                                    Attachment: {msg.attachmentName}
+                                  </p>
+                                )}
                               </div>
                             </div>
                           );
                         })}
+                        <div ref={adminMessagesEndRef} />
                       </div>
 
                       <form
                         onSubmit={handleReplySubmit}
-                        className="p-4 border-t border-slate-200 bg-[#F8FBFE] flex items-center gap-2.5"
+                        className="p-4 border-t border-slate-200 bg-[#F8FBFE] space-y-2"
                       >
-                        <input
-                          type="text"
-                          value={replyText}
-                          onChange={(e) => setReplyText(e.target.value)}
-                          placeholder="Reply directly to customer as OHIS Cyber Space Owner..."
-                          className="flex-1 px-4 py-2.5 rounded-[10px] bg-white border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={sendingReply || !replyText.trim()}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold hover:bg-[#00516E] disabled:opacity-50"
-                        >
-                          <Send className="w-4 h-4" aria-hidden="true" />
-                          <span>Reply</span>
-                        </button>
+                        {replyAttachmentName && (
+                          <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs">
+                            <span className="font-mono text-[#0B192C] truncate">
+                              Attached: {replyAttachmentName}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Remove attachment"
+                              onClick={() => {
+                                setReplyAttachmentName(undefined);
+                                setReplyAttachmentFile(null);
+                              }}
+                              className="text-slate-500 hover:text-[#0B192C]"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <input
+                            ref={replyAttachRef}
+                            type="file"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                setReplyAttachmentName(file.name);
+                                setReplyAttachmentFile(file);
+                              }
+                              e.target.value = '';
+                            }}
+                          />
+                          <button
+                            type="button"
+                            aria-label="Attach file to reply"
+                            onClick={() => replyAttachRef.current?.click()}
+                            className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] border border-slate-300 bg-white text-slate-600 hover:border-[#00668A] hover:text-[#00668A] shrink-0"
+                          >
+                            <Paperclip className="w-4 h-4" aria-hidden="true" />
+                          </button>
+                          <input
+                            type="text"
+                            value={replyText}
+                            onChange={(e) => setReplyText(e.target.value)}
+                            disabled={sendingReply}
+                            placeholder={`Reply directly as ${ownerName}...`}
+                            className="flex-1 min-w-0 px-4 py-2.5 rounded-[10px] bg-white border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none disabled:opacity-60"
+                          />
+                          <button
+                            type="submit"
+                            disabled={sendingReply || (!replyText.trim() && !replyAttachmentName)}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold hover:bg-[#00516E] disabled:opacity-50 shrink-0"
+                          >
+                            <Send className="w-4 h-4" aria-hidden="true" />
+                            <span>{sendingReply ? 'Sending...' : 'Reply'}</span>
+                          </button>
+                        </div>
                       </form>
                     </>
                   ) : (
@@ -2081,29 +2300,198 @@ export function AdminDashboardPage() {
           )}
 
           {/* ================================================================
-              TAB 6: TEAM & ACCESS (PROPOSAL SECTION 10.9)
+              TAB 6: BRAND, TEAM & STAFF ONBOARDING
              ================================================================ */}
           {activeTab === 'team' && (
             <div className="space-y-6">
               <BrandLogoManagerCard />
 
-              <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
-                <h2 className="font-display text-base font-bold text-[#0B192C]">
-                  Primary Owner Handover
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Owner privileges are enforced server-side from your{' '}
-                  <span className="font-mono text-xs bg-[#F0F9FF] text-[#00668A] px-1.5 py-0.5 rounded">
-                    OWNER_EMAILS
-                  </span>{' '}
-                  environment variable (currently configured for{' '}
-                  <span className="font-mono text-xs text-[#0B192C]">mularn622@gmail.com</span> and{' '}
-                  <span className="font-mono text-xs text-[#0B192C]">ohisemmy14@gmail.com</span>).
-                  To update primary owners anytime, simply edit{' '}
-                  <span className="font-mono text-xs">OWNER_EMAILS</span> in Settings &gt; Secrets
-                  — no code edits required.
-                </p>
-              </section>
+              {/* Owner-Only: Add Staff Member by Email & Specialties */}
+              {isOwnerUser && (
+                <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE] flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-[#0B192C] flex items-center gap-2">
+                        <UserPlus className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                        <span>Add Staff Member</span>
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Pre-approve a staff email with their service specialties. Existing accounts
+                        are promoted immediately; new members auto-activate the moment they sign in.
+                      </p>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleInviteStaffSubmit} className="p-6 space-y-5">
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                      <div className="md:col-span-5 space-y-1.5">
+                        <label
+                          htmlFor="staff-invite-email"
+                          className="text-xs font-semibold text-[#0B192C]"
+                        >
+                          Staff Email Address *
+                        </label>
+                        <input
+                          id="staff-invite-email"
+                          type="email"
+                          required
+                          value={inviteEmail}
+                          onChange={(e) => setInviteEmail(e.target.value)}
+                          placeholder="e.g. specialist@gmail.com"
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </div>
+                      <div className="md:col-span-4 space-y-1.5">
+                        <label
+                          htmlFor="staff-invite-name"
+                          className="text-xs font-semibold text-[#0B192C]"
+                        >
+                          Full Name (Optional)
+                        </label>
+                        <input
+                          id="staff-invite-name"
+                          type="text"
+                          value={inviteName}
+                          onChange={(e) => setInviteName(e.target.value)}
+                          placeholder="e.g. Chidi Okafor"
+                          className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </div>
+                      <div className="md:col-span-3 space-y-1.5">
+                        <label
+                          htmlFor="staff-invite-role"
+                          className="text-xs font-semibold text-[#0B192C]"
+                        >
+                          Portal Role
+                        </label>
+                        <select
+                          id="staff-invite-role"
+                          value={inviteRole}
+                          onChange={(e) => setInviteRole(e.target.value as 'staff' | 'owner')}
+                          className="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        >
+                          <option value="staff">Staff Specialist</option>
+                          <option value="owner">Co-Owner</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-semibold text-[#0B192C]">
+                        Assigned Specialties (helps you dispatch matching requests)
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {STAFF_SPECIALTY_PRESETS.map((spec) => {
+                          const selected = inviteSpecialties.includes(spec);
+                          return (
+                            <button
+                              key={spec}
+                              type="button"
+                              onClick={() => toggleInviteSpecialty(spec)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                                selected
+                                  ? 'bg-[#0B192C] border-[#0B192C] text-white'
+                                  : 'bg-[#F8FBFE] border-slate-200 text-slate-600 hover:border-[#00668A]'
+                              }`}
+                            >
+                              {spec}
+                            </button>
+                          );
+                        })}
+                        {inviteSpecialties
+                          .filter((s) => !STAFF_SPECIALTY_PRESETS.includes(s))
+                          .map((customSpec) => (
+                            <button
+                              key={customSpec}
+                              type="button"
+                              onClick={() => toggleInviteSpecialty(customSpec)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-[#00668A] border-[#00668A] text-white"
+                            >
+                              {customSpec} ×
+                            </button>
+                          ))}
+                      </div>
+                      <div className="flex items-center gap-2 max-w-md pt-1">
+                        <input
+                          type="text"
+                          value={customSpecialtyInput}
+                          onChange={(e) => setCustomSpecialtyInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCustomSpecialty();
+                            }
+                          }}
+                          placeholder="Add custom specialty (e.g. JAMB & Post-UTME)..."
+                          className="flex-1 px-3 py-2 rounded-lg border border-slate-200 text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomSpecialty}
+                          className="px-3 py-2 rounded-lg border border-slate-200 bg-[#F8FBFE] text-xs font-semibold text-[#0B192C] hover:border-[#00668A]"
+                        >
+                          Add Tag
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                      <p className="text-xs text-slate-500">
+                        Staff see orders assigned to them plus the Unassigned Queue where they can
+                        claim open requests.
+                      </p>
+                      <button
+                        type="submit"
+                        disabled={invitingStaff || !inviteEmail.trim()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-55"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{invitingStaff ? 'Saving...' : 'Add / Pre-Approve Staff'}</span>
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Pending Staff Invites */}
+                  {staffInvites.length > 0 && (
+                    <div className="border-t border-slate-200 bg-[#F8FBFE]/70 px-6 py-4 space-y-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Pending Staff Invites ({staffInvites.length})
+                      </p>
+                      <div className="divide-y divide-slate-200/80 rounded-xl border border-slate-200 bg-white overflow-hidden">
+                        {staffInvites.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-[#0B192C] truncate">
+                                {inv.fullName ? `${inv.fullName} · ` : ''}
+                                <span className="font-mono text-xs text-[#00668A]">
+                                  {inv.email}
+                                </span>
+                              </p>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Role: <strong className="capitalize">{inv.role}</strong>
+                                {inv.specialties.length > 0
+                                  ? ` · Specialties: ${inv.specialties.join(', ')}`
+                                  : ''}{' '}
+                                · Invited {inv.createdAt}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void adminRevokeStaffInvite(inv.id)}
+                              className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 self-start sm:self-center shrink-0"
+                            >
+                              Revoke Invite
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
 
               <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE]">
@@ -2111,7 +2499,8 @@ export function AdminDashboardPage() {
                     Registered Accounts &amp; Roles
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Promote trusted team members to Staff to help process orders, or keep them as regular Customers.
+                    Manage active Owners, Staff specialists, their specialties, and regular
+                    Customers.
                   </p>
                 </div>
 
@@ -2122,6 +2511,9 @@ export function AdminDashboardPage() {
                         <th className="px-5 py-3 text-xs font-semibold text-slate-500">Name</th>
                         <th className="px-5 py-3 text-xs font-semibold text-slate-500">Email</th>
                         <th className="px-5 py-3 text-xs font-semibold text-slate-500">Role</th>
+                        <th className="px-5 py-3 text-xs font-semibold text-slate-500">
+                          Specialties &amp; Workload
+                        </th>
                         <th className="px-5 py-3 text-xs font-semibold text-slate-500 text-right">
                           Access Control
                         </th>
@@ -2131,6 +2523,12 @@ export function AdminDashboardPage() {
                       {teamMembers.map((member) => {
                         const isSelf = member.clerkUserId === currentUserProfile?.clerkUserId;
                         const locked = isSelf || member.isProtectedOwner || !isOwnerRole;
+                        const isTeamStaffOrOwner =
+                          member.role === 'staff' || member.role === 'owner';
+                        const activeLoad =
+                          assignableStaffMembers.find((s) => s.clerkUserId === member.clerkUserId)
+                            ?.activeCount ?? 0;
+                        const isEditingSpec = editingMemberSpecId === member.clerkUserId;
                         return (
                           <tr key={member.clerkUserId} className="hover:bg-[#F8FBFE]">
                             <td className="px-5 py-3.5 font-semibold text-[#0B192C] whitespace-nowrap">
@@ -2152,6 +2550,89 @@ export function AdminDashboardPage() {
                                 {member.role}
                                 {member.isProtectedOwner ? ' · Primary' : ''}
                               </span>
+                            </td>
+                            <td className="px-5 py-3.5">
+                              {isTeamStaffOrOwner ? (
+                                isEditingSpec ? (
+                                  <div className="space-y-2 min-w-[220px]">
+                                    <div className="flex flex-wrap gap-1">
+                                      {STAFF_SPECIALTY_PRESETS.map((spec) => {
+                                        const active = editingMemberSpecs.includes(spec);
+                                        return (
+                                          <button
+                                            key={spec}
+                                            type="button"
+                                            onClick={() =>
+                                              setEditingMemberSpecs((prev) =>
+                                                prev.includes(spec)
+                                                  ? prev.filter((s) => s !== spec)
+                                                  : [...prev, spec]
+                                              )
+                                            }
+                                            className={`px-2 py-1 rounded text-[11px] font-semibold border ${
+                                              active
+                                                ? 'bg-[#0B192C] border-[#0B192C] text-white'
+                                                : 'bg-white border-slate-200 text-slate-600'
+                                            }`}
+                                          >
+                                            {spec}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          await adminUpdateMemberSpecialties(
+                                            member.clerkUserId,
+                                            editingMemberSpecs
+                                          );
+                                          setEditingMemberSpecId(null);
+                                        }}
+                                        className="px-2.5 py-1 rounded bg-[#00668A] text-white text-[11px] font-semibold"
+                                      >
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingMemberSpecId(null)}
+                                        className="px-2 py-1 rounded text-[11px] text-slate-500 hover:bg-slate-100"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="font-mono text-[11px] text-[#00668A] tabular-nums">
+                                      {activeLoad} active
+                                    </span>
+                                    <span className="text-slate-300" aria-hidden="true">
+                                      ·
+                                    </span>
+                                    <span className="text-slate-600">
+                                      {member.specialties && member.specialties.length > 0
+                                        ? member.specialties.join(', ')
+                                        : 'General Support'}
+                                    </span>
+                                    {isOwnerUser && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingMemberSpecId(member.clerkUserId);
+                                          setEditingMemberSpecs(member.specialties ?? []);
+                                        }}
+                                        className="text-[11px] font-semibold text-[#00668A] hover:underline"
+                                      >
+                                        Edit
+                                      </button>
+                                    )}
+                                  </div>
+                                )
+                              ) : (
+                                <span className="text-xs text-slate-400">Customer account</span>
+                              )}
                             </td>
                             <td className="px-5 py-3.5 text-right whitespace-nowrap">
                               {locked ? (
@@ -2183,6 +2664,24 @@ export function AdminDashboardPage() {
                   </table>
                 </div>
               </section>
+
+              <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
+                <h2 className="font-display text-base font-bold text-[#0B192C]">
+                  Primary Owner Handover
+                </h2>
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  Owner privileges are enforced server-side from your{' '}
+                  <span className="font-mono text-xs bg-[#F0F9FF] text-[#00668A] px-1.5 py-0.5 rounded">
+                    OWNER_EMAILS
+                  </span>{' '}
+                  environment variable (currently configured for{' '}
+                  <span className="font-mono text-xs text-[#0B192C]">mularn622@gmail.com</span> and{' '}
+                  <span className="font-mono text-xs text-[#0B192C]">ohisemmy14@gmail.com</span>).
+                  To update primary owners anytime, edit{' '}
+                  <span className="font-mono text-xs">OWNER_EMAILS</span> in Settings &gt; Secrets —
+                  no code edits required.
+                </p>
+              </section>
             </div>
           )}
         </main>
@@ -2192,7 +2691,13 @@ export function AdminDashboardPage() {
       {selectedOrder && (
         <OrderDetailDrawer
           order={selectedOrder}
+          isOwner={isOwnerUser}
+          currentUserId={currentUserProfile?.clerkUserId}
+          staffMembers={assignableStaffMembers}
           onClose={() => setSelectedOrderId(null)}
+          onAssignOrder={adminAssignOrder}
+          onClaimOrder={adminClaimOrder}
+          onOpenOrderChat={handleOpenOrderChat}
           onIssueQuote={adminIssueQuote}
           onApproveOrder={adminApproveOrder}
           onDeclineOrder={adminDeclineOrder}
@@ -2206,13 +2711,15 @@ export function AdminDashboardPage() {
         />
       )}
 
-      {serviceModalOpen && (
+      {serviceModalOpen && isOwnerUser && (
         <ServiceEditorModal
           initialService={editingService}
           categories={categories}
+          defaultCategory={serviceModalDefaultCategory}
           onClose={() => {
             setServiceModalOpen(false);
             setEditingService(null);
+            setServiceModalDefaultCategory(undefined);
           }}
           onSave={handleSaveService}
           onOpenNewCategory={() => {
@@ -2222,7 +2729,7 @@ export function AdminDashboardPage() {
         />
       )}
 
-      {categoryModalOpen && (
+      {categoryModalOpen && isOwnerUser && (
         <CategoryEditorModal
           initialCategory={editingCategory}
           onClose={() => {
@@ -2231,6 +2738,19 @@ export function AdminDashboardPage() {
           }}
           onCreate={adminCreateCategory}
           onUpdate={adminUpdateCategory}
+        />
+      )}
+
+      {bulkImportOpen && isOwnerUser && (
+        <BulkImportModal
+          existingCategories={categories}
+          existingServices={services}
+          defaultCategory={bulkImportDefaultCategory}
+          onClose={() => {
+            setBulkImportOpen(false);
+            setBulkImportDefaultCategory(undefined);
+          }}
+          onImport={adminBulkImportCatalogue}
         />
       )}
     </div>

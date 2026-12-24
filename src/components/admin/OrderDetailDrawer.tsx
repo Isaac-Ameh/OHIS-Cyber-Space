@@ -5,19 +5,35 @@ import {
   Download,
   FileText,
   HelpCircle,
+  MessageSquare,
   Receipt,
   Send,
   ThumbsUp,
   Upload,
+  UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
 import { formatNaira } from '../../data/seed';
 import { ORDER_STAGES, type OrderFile, type OrderItem } from '../../data/types';
 
+export interface AssignableStaffOption {
+  clerkUserId: string;
+  fullName: string;
+  role: 'owner' | 'staff';
+  specialties?: string[];
+  activeCount: number;
+}
+
 interface OrderDetailDrawerProps {
   order: OrderItem;
+  isOwner: boolean;
+  currentUserId?: string;
+  staffMembers: AssignableStaffOption[];
   onClose: () => void;
+  onAssignOrder: (orderId: string, assigneeUserId: string | null) => Promise<boolean>;
+  onClaimOrder: (orderId: string) => Promise<boolean>;
+  onOpenOrderChat?: (orderId: string) => void;
   onIssueQuote: (orderId: string, amount: number, note?: string) => Promise<void>;
   onApproveOrder: (orderId: string, note?: string) => Promise<void>;
   onDeclineOrder: (orderId: string, reason: string) => Promise<boolean>;
@@ -30,7 +46,13 @@ interface OrderDetailDrawerProps {
 
 export function OrderDetailDrawer({
   order,
+  isOwner,
+  currentUserId,
+  staffMembers,
   onClose,
+  onAssignOrder,
+  onClaimOrder,
+  onOpenOrderChat,
   onIssueQuote,
   onApproveOrder,
   onDeclineOrder,
@@ -40,6 +62,7 @@ export function OrderDetailDrawer({
   onDownloadFile,
   onSendReminder,
 }: OrderDetailDrawerProps) {
+  const [assigning, setAssigning] = useState(false);
   const [quoteAmount, setQuoteAmount] = useState(String(order.amount ?? 15000));
   const [quoteNote, setQuoteNote] = useState('');
   const [quoting, setQuoting] = useState(false);
@@ -209,6 +232,82 @@ export function OrderDetailDrawer({
                 Rev: {order.revisionsUsed ?? 0}/{order.includedRevisions ?? 2}
               </p>
             </div>
+          </div>
+
+          {/* Order Assignment & Live Chat Dispatch Bar */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1 flex-1">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <UserCheck className="w-3.5 h-3.5 text-[#00668A]" aria-hidden="true" />
+                <span>Assigned Handler</span>
+              </p>
+              {isOwner ? (
+                <select
+                  aria-label={`Assign order ${order.id}`}
+                  disabled={assigning}
+                  value={order.assignedToUserId ?? ''}
+                  onChange={async (e) => {
+                    const nextVal = e.target.value || null;
+                    setAssigning(true);
+                    try {
+                      await onAssignOrder(order.id, nextVal);
+                    } finally {
+                      setAssigning(false);
+                    }
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-[#F8FBFE] text-xs font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none disabled:opacity-55"
+                >
+                  <option value="">Unassigned Queue (Open for Staff)</option>
+                  {staffMembers.map((m) => (
+                    <option key={m.clerkUserId} value={m.clerkUserId}>
+                      {m.fullName} · {m.role === 'owner' ? 'Owner' : 'Staff'} ({m.activeCount}{' '}
+                      active)
+                      {m.specialties && m.specialties.length > 0
+                        ? ` — ${m.specialties.slice(0, 2).join(', ')}`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  <span className="text-xs font-semibold text-[#0B192C]">
+                    {order.assignedToUserId
+                      ? order.assignedToUserId === currentUserId
+                        ? 'Assigned to you'
+                        : order.assignedToName || 'Assigned'
+                      : 'Unassigned Queue'}
+                  </span>
+                  {!order.assignedToUserId && (
+                    <button
+                      type="button"
+                      disabled={assigning}
+                      onClick={async () => {
+                        setAssigning(true);
+                        try {
+                          await onClaimOrder(order.id);
+                        } finally {
+                          setAssigning(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-55"
+                    >
+                      {assigning ? 'Claiming...' : 'Claim Order'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {onOpenOrderChat && (
+              <button
+                type="button"
+                onClick={() => onOpenOrderChat(order.id)}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-[#F8FBFE] text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap shrink-0"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#00668A]" aria-hidden="true" />
+                <span>Open Order Chat</span>
+              </button>
+            )}
           </div>
 
           {/* Active Notices (Declined or Action Required) */}

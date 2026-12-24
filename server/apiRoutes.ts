@@ -30,6 +30,7 @@ import {
   ORDER_DOCUMENTS_BUCKET,
   ORDER_STAGES_LIST,
   sanitizeFileName,
+  sanitizePricingTiers,
 } from './supabase.js';
 import { calculateAuthoritativeQuote } from './pricing.js';
 import {
@@ -51,6 +52,48 @@ function isMissingColumnError(err: unknown): boolean {
     info.code === 'PGRST204' ||
     info.message.toLowerCase().includes('column')
   );
+}
+
+function sanitizeSpecialties(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim().slice(0, 40);
+    if (trimmed.length < 2) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(trimmed);
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned;
+}
+
+function isValidEmailAddress(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && email.length <= 160;
+}
+
+function canProfileAccessOrder(
+  profile: NonNullable<AuthedRequest['authProfile']>,
+  orderRow: { customer_id?: unknown; assigned_to_user_id?: unknown }
+): boolean {
+  if (profile.role === 'owner') return true;
+  if (profile.role === 'staff') {
+    const assignee =
+      typeof orderRow.assigned_to_user_id === 'string' && orderRow.assigned_to_user_id.trim()
+        ? orderRow.assigned_to_user_id.trim()
+        : null;
+    return !assignee || assignee === profile.clerkUserId;
+  }
+  return String(orderRow.customer_id ?? '') === profile.clerkUserId;
+}
+
+function formatResponderLabel(profile: NonNullable<AuthedRequest['authProfile']>): string {
+  if (profile.role === 'owner') return `${profile.fullName} · Owner`;
+  if (profile.role === 'staff') return `${profile.fullName} · Staff`;
+  return profile.fullName;
 }
 
 async function lookupCustomerEmail(
@@ -548,11 +591,39 @@ export function createApiRouter(): Router {
       if (threadsRes.error) throw threadsRes.error;
       if (escalationsRes.error) throw escalationsRes.error;
 
-      const orderRows = ordersRes.data ?? [];
+      const allOrderRows = ordersRes.data ?? [];
+      // Staff see orders explicitly assigned to them plus the Unassigned Queue; Owners see all.
+      const orderRows =
+        profile.role === 'staff'
+          ? allOrderRows.filter((o) => canProfileAccessOrder(profile, o))
+          : allOrderRows;
       const orderIds = orderRows.map((o) => String(o.id));
-      const quoteRows = quotesRes.data ?? [];
+      const allowedOrderIdSet = new Set(orderIds);
+      const orderAssigneeMap = new Map<string, string | null>();
+      for (const o of allOrderRows) {
+        orderAssigneeMap.set(
+          String(o.id),
+          typeof o.assigned_to_user_id === 'string' && o.assigned_to_user_id.trim()
+            ? String(o.assigned_to_user_id)
+            : null
+        );
+      }
+
+      const quoteRows =
+        profile.role === 'staff'
+          ? (quotesRes.data ?? []).filter((q) => allowedOrderIdSet.has(String(q.order_id)))
+          : quotesRes.data ?? [];
       const quoteIds = quoteRows.map((q) => String(q.id));
-      const threadRows = threadsRes.data ?? [];
+      const paymentRows =
+        profile.role === 'staff'
+          ? (paymentsRes.data ?? []).filter((p) => allowedOrderIdSet.has(String(p.order_id)))
+          : paymentsRes.data ?? [];
+      const threadRows =
+        profile.role === 'staff'
+          ? (threadsRes.data ?? []).filter(
+              (t) => !t.order_id || allowedOrderIdSet.has(String(t.order_id))
+            )
+          : threadsRes.data ?? [];
       const threadIds = threadRows.map((t) => String(t.id));
 
       const [timelineRes, filesRes, lineItemsRes, messagesRes] = await Promise.all([
@@ -643,6 +714,15 @@ export function createApiRouter(): Router {
               ? o.quotation_mode_snapshot
               : undefined,
           addonsSelected: Array.isArray(o.addons_selected) ? o.addons_selected : [],
+          assignedToUserId:
+            typeof o.assigned_to_user_id === 'string' && o.assigned_to_user_id.trim()
+              ? String(o.assigned_to_user_id)
+              : null,
+          assignedToName:
+            typeof o.assigned_to_name === 'string' && o.assigned_to_name.trim()
+              ? String(o.assigned_to_name)
+              : null,
+          assignedAt: o.assigned_at ? formatTimestampLabel(String(o.assigned_at)) : undefined,
           createdAt: formatTimestampLabel(o.created_at),
           files: (filesRes.data ?? [])
             .filter((f) => f.order_id === o.id)
@@ -687,7 +767,7 @@ export function createApiRouter(): Router {
           })),
       }));
 
-      const receipts = (paymentsRes.data ?? []).map((p) => ({
+      const receipts = paymentRows.map((p) => ({
         ref: String(p.ref),
         orderId: String(p.order_id),
         customerId: p.customer_id ? String(p.customer_id) : undefined,
@@ -712,6 +792,7 @@ export function createApiRouter(): Router {
         title: String(t.title),
         subtitle: String(t.subtitle),
         assignedTo: String(t.assigned_to),
+        assignedToUserId: t.order_id ? (orderAssigneeMap.get(String(t.order_id)) ?? null) : null,
         unreadCount: Number(t.unread_count ?? 0),
         lastUpdated: formatTimestampLabel(t.updated_at),
         isAiThread: Boolean(t.is_ai_thread),
@@ -723,6 +804,7 @@ export function createApiRouter(): Router {
             senderLabel: String(m.sender_label),
             text: String(m.body),
             timestamp: formatTimestampLabel(m.created_at),
+            createdAtIso: typeof m.created_at === 'string' ? m.created_at : undefined,
             attachmentName: m.attachment_name ? String(m.attachment_name) : undefined,
           })),
       }));
@@ -747,17 +829,41 @@ export function createApiRouter(): Router {
         fullName: string;
         email: string;
         role: 'customer' | 'staff' | 'owner';
+        specialties: string[];
         isProtectedOwner: boolean;
         joinedAt: string;
       }[] = [];
 
+      let staffInvites: {
+        id: string;
+        email: string;
+        fullName: string;
+        role: 'staff' | 'owner';
+        specialties: string[];
+        createdAt: string;
+      }[] = [];
+
+      let dispatchSchemaPending = false;
+
       if (isAdmin) {
-        const { data: profileRows, error: profErr } = await supabase
+        let profileRows: Record<string, unknown>[] | null = null;
+        const { data: fullProfRows, error: profErr } = await supabase
           .from('profiles')
-          .select('clerk_user_id, email, full_name, phone, role, created_at')
+          .select('clerk_user_id, email, full_name, phone, role, specialties, created_at')
           .order('created_at', { ascending: false });
 
-        if (!profErr && profileRows) {
+        if (profErr && isMissingColumnError(profErr)) {
+          dispatchSchemaPending = true;
+          const { data: fbRows } = await supabase
+            .from('profiles')
+            .select('clerk_user_id, email, full_name, phone, role, created_at')
+            .order('created_at', { ascending: false });
+          profileRows = (fbRows as Record<string, unknown>[] | null) ?? null;
+        } else if (!profErr && fullProfRows) {
+          profileRows = fullProfRows as Record<string, unknown>[];
+        }
+
+        if (profileRows) {
           const orderStatsByCustomer = new Map<string, { count: number; spent: number }>();
           for (const o of orders) {
             if (!o.customerId) continue;
@@ -780,7 +886,7 @@ export function createApiRouter(): Router {
                 role: String(p.role),
                 ordersCount: stats.count,
                 totalSpent: stats.spent,
-                joinedAt: formatTimestampLabel(p.created_at),
+                joinedAt: formatTimestampLabel(p.created_at as string | null),
               };
             });
 
@@ -792,9 +898,33 @@ export function createApiRouter(): Router {
               | 'customer'
               | 'staff'
               | 'owner',
+            specialties: sanitizeSpecialties(p.specialties),
             isProtectedOwner: isProtectedOwnerEmail(String(p.email)),
-            joinedAt: formatTimestampLabel(p.created_at),
+            joinedAt: formatTimestampLabel(p.created_at as string | null),
           }));
+        }
+
+        if (profile.role === 'owner') {
+          const { data: invRows, error: invErr } = await supabase
+            .from('staff_invites')
+            .select('id, email, full_name, role, specialties, created_at')
+            .order('created_at', { ascending: false });
+
+          if (invErr) {
+            const info = extractSupabaseError(invErr);
+            if (info.isMissingTable) {
+              dispatchSchemaPending = true;
+            }
+          } else if (invRows) {
+            staffInvites = invRows.map((inv) => ({
+              id: String(inv.id),
+              email: String(inv.email),
+              fullName: String(inv.full_name || inv.email),
+              role: inv.role === 'owner' ? 'owner' : 'staff',
+              specialties: sanitizeSpecialties(inv.specialties),
+              createdAt: formatTimestampLabel(inv.created_at),
+            }));
+          }
         }
       }
 
@@ -809,6 +939,8 @@ export function createApiRouter(): Router {
         escalations,
         customers,
         teamMembers,
+        staffInvites,
+        dispatchSchemaPending,
       });
     } catch (err) {
       const info = extractSupabaseError(err);
@@ -840,6 +972,7 @@ export function createApiRouter(): Router {
 
     const profile = req.authProfile!;
     const serviceId = typeof req.body?.serviceId === 'string' ? req.body.serviceId.trim() : '';
+    const tierId = typeof req.body?.tierId === 'string' ? req.body.tierId.trim() : '';
     const speed: 'Standard' | 'Express' = req.body?.speed === 'Express' ? 'Express' : 'Standard';
     const complexity: 'Standard' | 'Complex' =
       req.body?.complexity === 'Complex' ? 'Complex' : 'Standard';
@@ -881,6 +1014,12 @@ export function createApiRouter(): Router {
       if (addonErr) throw addonErr;
 
       const selectedAddons = (serviceAddons ?? []).filter((a) => addonIds.includes(String(a.id)));
+      const availableTiers = sanitizePricingTiers(service.pricing_tiers);
+      const selectedTier =
+        tierId && availableTiers.length > 0
+          ? availableTiers.find((t) => t.id === tierId) ?? null
+          : null;
+
       const includedRevisions =
         typeof service.included_revisions === 'number' ? service.included_revisions : 2;
       const revisionPolicy =
@@ -914,6 +1053,7 @@ export function createApiRouter(): Router {
           includedRevisions,
           revisionPolicy,
         },
+        selectedTier,
         speed,
         complexity,
         pageCount,
@@ -928,24 +1068,28 @@ export function createApiRouter(): Router {
       const orderId = generateReferenceId('OHIS');
       const quoteId = generateReferenceId('QT');
       const threadId = `thread-${orderId}`;
+      const orderServiceTitle = selectedTier
+        ? `${service.name} — ${selectedTier.name}`
+        : String(service.name);
 
+      const effectiveTurnaround = selectedTier?.turnaround || String(service.turnaround);
       const expectedDelivery =
         speed === 'Express'
           ? 'Within 6–12 hours after payment'
-          : `${service.turnaround} after payment`;
+          : `${effectiveTurnaround} after payment`;
 
       const baseOrderRow = {
         id: orderId,
         customer_id: profile.clerkUserId,
         customer_name: profile.fullName,
         service_id: service.id,
-        service_title: service.name,
+        service_title: orderServiceTitle,
         amount: isAutoQuote ? total : null,
         paid_amount: 0,
         stage_index: isAutoQuote ? 4 : 2,
         status_label: isAutoQuote ? 'Awaiting Payment' : 'Under Review',
         expected_delivery: isAutoQuote ? expectedDelivery : 'Pending owner quote',
-        notes,
+        notes: selectedTier ? `[Selected Package: ${selectedTier.name}]\n${notes}` : notes,
         speed,
         addons_selected: selectedAddons.map((a) => a.label),
       };
@@ -978,7 +1122,7 @@ export function createApiRouter(): Router {
           order_id: orderId,
           stage: 1,
           title: 'Request Received',
-          detail: `Service request submitted (${complexity} scope${pageCount > 1 ? `, ${pageCount} pages` : ''}).`,
+          detail: `Service request submitted (${selectedTier ? `${selectedTier.name} package, ` : ''}${complexity} scope${pageCount > 1 ? `, ${pageCount} pages` : ''}).`,
         },
         {
           order_id: orderId,
@@ -1984,6 +2128,89 @@ export function createApiRouter(): Router {
     }
   });
 
+  // Live delta message fetch for an open thread (authorized for Customer owner, Owner, or assigned/unassigned Staff)
+  router.get('/threads/:threadId/messages', requireAuth, async (req: AuthedRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const profile = req.authProfile!;
+    const isAdmin = profile.role === 'owner' || profile.role === 'staff';
+    const afterIso =
+      typeof req.query?.after === 'string' && req.query.after.trim().length > 0
+        ? req.query.after.trim()
+        : null;
+
+    try {
+      const { data: thread, error: thErr } = await supabase
+        .from('message_threads')
+        .select('id, order_id, customer_id, assigned_to, updated_at')
+        .eq('id', req.params.threadId)
+        .maybeSingle();
+
+      if (thErr) throw thErr;
+      if (!thread) {
+        res.status(404).json({ error: 'Conversation thread not found.' });
+        return;
+      }
+
+      if (!isAdmin && thread.customer_id !== profile.clerkUserId) {
+        res.status(403).json({ error: 'You do not have access to this conversation.' });
+        return;
+      }
+
+      let assignedToUserId: string | null = null;
+      if (thread.order_id) {
+        const { data: parentOrd } = await supabase
+          .from('orders')
+          .select('customer_id, assigned_to_user_id')
+          .eq('id', thread.order_id)
+          .maybeSingle();
+        if (parentOrd) {
+          assignedToUserId =
+            typeof parentOrd.assigned_to_user_id === 'string' && parentOrd.assigned_to_user_id.trim()
+              ? String(parentOrd.assigned_to_user_id)
+              : null;
+          if (profile.role === 'staff' && !canProfileAccessOrder(profile, parentOrd)) {
+            res.status(403).json({ error: 'This order conversation is assigned to another specialist.' });
+            return;
+          }
+        }
+      }
+
+      let msgQuery = supabase
+        .from('messages')
+        .select('*')
+        .eq('thread_id', thread.id)
+        .order('created_at', { ascending: true });
+
+      if (afterIso && !Number.isNaN(Date.parse(afterIso))) {
+        msgQuery = msgQuery.gt('created_at', afterIso);
+      }
+
+      const { data: rows, error: msgErr } = await msgQuery;
+      if (msgErr) throw msgErr;
+
+      res.json({
+        threadId: String(thread.id),
+        assignedTo: String(thread.assigned_to),
+        assignedToUserId,
+        lastUpdated: formatTimestampLabel(thread.updated_at),
+        messages: (rows ?? []).map((m) => ({
+          id: String(m.id),
+          sender: String(m.sender),
+          senderLabel: String(m.sender_label),
+          text: String(m.body),
+          timestamp: formatTimestampLabel(m.created_at),
+          createdAtIso: typeof m.created_at === 'string' ? m.created_at : undefined,
+          attachmentName: m.attachment_name ? String(m.attachment_name) : undefined,
+        })),
+      });
+    } catch (err) {
+      console.error('[GET thread messages Error]', err);
+      res.status(500).json({ error: 'Could not sync conversation messages.' });
+    }
+  });
+
   // Send message inside an order or support thread
   router.post('/threads/:threadId/messages', requireAuth, async (req: AuthedRequest, res) => {
     const supabase = requireSupabase(res);
@@ -2003,7 +2230,7 @@ export function createApiRouter(): Router {
     try {
       const { data: thread, error: thErr } = await supabase
         .from('message_threads')
-        .select('id, customer_id')
+        .select('id, order_id, customer_id')
         .eq('id', req.params.threadId)
         .maybeSingle();
 
@@ -2017,21 +2244,54 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const { error: msgErr } = await supabase.from('messages').insert({
-        thread_id: thread.id,
-        sender: isAdmin ? 'specialist' : 'customer',
-        sender_label: isAdmin ? 'OHIS Cyber Space Team' : profile.fullName,
-        body: text,
-        attachment_name: attachmentName,
-      });
+      if (profile.role === 'staff' && thread.order_id) {
+        const { data: parentOrd } = await supabase
+          .from('orders')
+          .select('customer_id, assigned_to_user_id')
+          .eq('id', thread.order_id)
+          .maybeSingle();
+        if (parentOrd && !canProfileAccessOrder(profile, parentOrd)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
+          return;
+        }
+      }
+
+      const senderLabel = formatResponderLabel(profile);
+      const { data: inserted, error: msgErr } = await supabase
+        .from('messages')
+        .insert({
+          thread_id: thread.id,
+          sender: isAdmin ? 'specialist' : 'customer',
+          sender_label: senderLabel,
+          body: text,
+          attachment_name: attachmentName,
+        })
+        .select('*')
+        .single();
       if (msgErr) throw msgErr;
 
       await supabase
         .from('message_threads')
-        .update({ updated_at: new Date().toISOString() })
+        .update({
+          updated_at: new Date().toISOString(),
+          unread_count: isAdmin ? 1 : 0,
+        })
         .eq('id', thread.id);
 
-      res.status(201).json({ ok: true });
+      res.status(201).json({
+        ok: true,
+        message: inserted
+          ? {
+              id: String(inserted.id),
+              sender: String(inserted.sender),
+              senderLabel: String(inserted.sender_label),
+              text: String(inserted.body),
+              timestamp: formatTimestampLabel(inserted.created_at),
+              createdAtIso: typeof inserted.created_at === 'string' ? inserted.created_at : undefined,
+              attachmentName: inserted.attachment_name ? String(inserted.attachment_name) : undefined,
+            }
+          : undefined,
+      });
     } catch (err) {
       console.error('[POST message Error]', err);
       res.status(500).json({ error: 'Could not send message.' });
@@ -2300,11 +2560,11 @@ export function createApiRouter(): Router {
   // ADMIN / OWNER ROUTES (Server-Enforced RBAC)
   // ==========================================================================
 
-  // Create unlimited custom service categories
+  // Create unlimited custom service categories (Owner-only)
   router.post(
     '/admin/categories',
     requireAuth,
-    requireStaffOrOwner,
+    requireOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
@@ -2373,16 +2633,63 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Edit category details or active visibility
-  router.patch(
-    '/admin/categories/:categoryId',
+  // Reorder categories cleanly (Owner-only)
+  router.put(
+    '/admin/categories/reorder',
     requireAuth,
-    requireStaffOrOwner,
+    requireOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
 
+      const orderedIds = Array.isArray(req.body?.orderedIds)
+        ? req.body.orderedIds
+            .filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)
+            .slice(0, 120)
+        : [];
+
+      if (orderedIds.length === 0) {
+        res.status(400).json({ error: 'Provide an ordered list of category IDs.' });
+        return;
+      }
+
+      try {
+        const nowIso = new Date().toISOString();
+        await Promise.all(
+          orderedIds.map((catId: string, index: number) =>
+            supabase
+              .from('service_categories')
+              .update({ sort_order: index, updated_at: nowIso })
+              .eq('id', catId)
+          )
+        );
+        invalidateCatalogueCache();
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[PUT /api/admin/categories/reorder Error]', err);
+        res.status(500).json({ error: 'Could not save category order.' });
+      }
+    }
+  );
+
+  // Edit category details, rename (cascading to child services), or toggle visibility (Owner-only)
+  router.patch(
+    '/admin/categories/:categoryId',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const categoryId = req.params.categoryId;
       const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      const requestedName =
+        typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+
+      if (typeof req.body?.name === 'string' && requestedName.length < 2) {
+        res.status(400).json({ error: 'Category name must be at least 2 characters.' });
+        return;
+      }
       if (typeof req.body?.displayTitle === 'string' && req.body.displayTitle.trim()) {
         updates.display_title = req.body.displayTitle.trim().slice(0, 110);
       }
@@ -2405,14 +2712,48 @@ export function createApiRouter(): Router {
       }
 
       try {
+        let oldName: string | null = null;
+        if (requestedName) {
+          const { data: existingCat, error: fetchErr } = await supabase
+            .from('service_categories')
+            .select('id, name')
+            .eq('id', categoryId)
+            .maybeSingle();
+          if (fetchErr) throw fetchErr;
+          if (!existingCat) {
+            res.status(404).json({ error: 'Category not found.' });
+            return;
+          }
+          oldName = String(existingCat.name);
+          if (oldName !== requestedName) {
+            updates.name = requestedName;
+          }
+        }
+
         const { error } = await supabase
           .from('service_categories')
           .update(updates)
-          .eq('id', req.params.categoryId);
+          .eq('id', categoryId);
 
-        if (error) throw error;
+        if (error) {
+          if (error.code === '23505') {
+            res.status(409).json({ error: 'Another category already uses that name.' });
+            return;
+          }
+          throw error;
+        }
+
+        // Cascade rename cleanly to all services attached to this category
+        if (oldName && requestedName && oldName !== requestedName) {
+          const { error: cascadeErr } = await supabase
+            .from('services')
+            .update({ category: requestedName, updated_at: new Date().toISOString() })
+            .eq('category', oldName);
+          if (cascadeErr) throw cascadeErr;
+        }
+
         invalidateCatalogueCache();
-        res.json({ ok: true });
+        res.json({ ok: true, renamedFrom: oldName, name: requestedName || oldName });
       } catch (err) {
         console.error('[PATCH /api/admin/categories Error]', err);
         res.status(500).json({ error: 'Could not update category.' });
@@ -2420,11 +2761,91 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Create unlimited services with full pricing, add-ons, turnaround, and scope details
+  // Safely delete or archive a category (with optional reassignment of child services; Owner-only)
+  router.delete(
+    '/admin/categories/:categoryId',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const categoryId = req.params.categoryId;
+      const reassignToCategory =
+        typeof req.body?.reassignToCategory === 'string'
+          ? req.body.reassignToCategory.trim().slice(0, 80)
+          : '';
+      const archiveOnly = Boolean(req.body?.archiveOnly);
+
+      try {
+        const { data: cat, error: findErr } = await supabase
+          .from('service_categories')
+          .select('id, name')
+          .eq('id', categoryId)
+          .maybeSingle();
+
+        if (findErr) throw findErr;
+        if (!cat) {
+          res.status(404).json({ error: 'Category not found.' });
+          return;
+        }
+
+        if (archiveOnly) {
+          const { error: archErr } = await supabase
+            .from('service_categories')
+            .update({ is_active: false, updated_at: new Date().toISOString() })
+            .eq('id', categoryId);
+          if (archErr) throw archErr;
+          invalidateCatalogueCache();
+          res.json({ ok: true, archived: true });
+          return;
+        }
+
+        const catName = String(cat.name);
+        const { count: serviceCount, error: countErr } = await supabase
+          .from('services')
+          .select('id', { count: 'exact' })
+          .eq('category', catName)
+          .limit(1);
+        if (countErr) throw countErr;
+
+        const attachedCount = serviceCount ?? 0;
+        if (attachedCount > 0) {
+          if (!reassignToCategory || reassignToCategory === catName) {
+            res.status(409).json({
+              error: `This category currently has ${attachedCount} service${attachedCount === 1 ? '' : 's'}. Move them to another category or hide this category instead.`,
+              serviceCount: attachedCount,
+            });
+            return;
+          }
+
+          const { error: moveErr } = await supabase
+            .from('services')
+            .update({ category: reassignToCategory, updated_at: new Date().toISOString() })
+            .eq('category', catName);
+          if (moveErr) throw moveErr;
+        }
+
+        const { error: delErr } = await supabase
+          .from('service_categories')
+          .delete()
+          .eq('id', categoryId);
+        if (delErr) throw delErr;
+
+        invalidateCatalogueCache();
+        res.json({ ok: true, archived: false, movedCount: attachedCount });
+      } catch (err) {
+        console.error('[DELETE /api/admin/categories Error]', err);
+        res.status(500).json({ error: 'Could not delete category.' });
+      }
+    }
+  );
+
+  // Create unlimited services with full pricing, tiers, add-ons, turnaround, and scope details (Owner-only)
   router.post(
     '/admin/services',
     requireAuth,
-    requireStaffOrOwner,
+    requireOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
@@ -2437,8 +2858,16 @@ export function createApiRouter(): Router {
       const category =
         typeof req.body?.category === 'string' ? req.body.category.trim().slice(0, 80) : '';
       const quoteMode = typeof req.body?.quoteMode === 'string' ? req.body.quoteMode.trim() : '';
-      const basePrice = Number(req.body?.basePrice);
-      const expressFeeRaw = req.body?.expressFee !== undefined ? Number(req.body.expressFee) : Math.round(basePrice * 0.4);
+      const pricingTiers = sanitizePricingTiers(req.body?.pricingTiers);
+      const rawBasePrice = Number(req.body?.basePrice);
+      const minTierPrice =
+        pricingTiers.length > 0 ? Math.min(...pricingTiers.map((t) => t.price)) : null;
+      const basePrice =
+        Number.isFinite(rawBasePrice) && rawBasePrice >= 100
+          ? rawBasePrice
+          : minTierPrice ?? rawBasePrice;
+      const expressFeeRaw =
+        req.body?.expressFee !== undefined ? Number(req.body.expressFee) : Math.round(basePrice * 0.4);
       const expressLabel =
         typeof req.body?.expressLabel === 'string' && req.body.expressLabel.trim()
           ? req.body.expressLabel.trim().slice(0, 80)
@@ -2531,7 +2960,7 @@ export function createApiRouter(): Router {
           is_active: true,
         };
 
-        const { error } = await supabase.from('services').insert({
+        const extendedNoTiersRow = {
           ...baseServiceRow,
           per_page_price: perPagePrice,
           complex_surcharge: complexSurcharge,
@@ -2540,12 +2969,26 @@ export function createApiRouter(): Router {
           deposit_percent: depositPercent,
           included_revisions: includedRevisions,
           revision_policy: revisionPolicy,
+        };
+
+        let tiersSchemaPending = false;
+        const { error } = await supabase.from('services').insert({
+          ...extendedNoTiersRow,
+          pricing_tiers: pricingTiers,
         });
 
         if (error) {
           if (isMissingColumnError(error)) {
-            const { error: baseErr } = await supabase.from('services').insert(baseServiceRow);
-            if (baseErr) throw baseErr;
+            if (pricingTiers.length > 0) tiersSchemaPending = true;
+            const { error: extErr } = await supabase.from('services').insert(extendedNoTiersRow);
+            if (extErr) {
+              if (isMissingColumnError(extErr)) {
+                const { error: baseErr } = await supabase.from('services').insert(baseServiceRow);
+                if (baseErr) throw baseErr;
+              } else {
+                throw extErr;
+              }
+            }
           } else {
             throw error;
           }
@@ -2564,7 +3007,7 @@ export function createApiRouter(): Router {
         }
 
         invalidateCatalogueCache();
-        res.status(201).json({ ok: true, id });
+        res.status(201).json({ ok: true, id, tiersSchemaPending });
       } catch (err) {
         console.error('[POST /api/admin/services Error]', err);
         res.status(500).json({ error: 'Could not add service to catalogue.' });
@@ -2572,11 +3015,11 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Full service update (edits apply to new requests only; historical orders keep snapshot totals)
+  // Full service update (Owner-only; edits apply to new requests only, historical orders keep snapshot totals)
   router.patch(
     '/admin/services/:serviceId',
     requireAuth,
-    requireStaffOrOwner,
+    requireOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
@@ -2652,54 +3095,73 @@ export function createApiRouter(): Router {
         updates.featured = req.body.featured;
       }
 
-      const extendedUpdates: Record<string, unknown> = { ...updates };
+      const extendedNoTiers: Record<string, unknown> = { ...updates };
       if (req.body?.perPagePrice !== undefined) {
         const ppp = Number(req.body.perPagePrice);
         if (Number.isFinite(ppp) && ppp >= 0 && ppp <= 500_000) {
-          extendedUpdates.per_page_price = Math.round(ppp);
+          extendedNoTiers.per_page_price = Math.round(ppp);
         }
       }
       if (req.body?.complexSurcharge !== undefined) {
         const cs = Number(req.body.complexSurcharge);
         if (Number.isFinite(cs) && cs >= 0 && cs <= 5_000_000) {
-          extendedUpdates.complex_surcharge = Math.round(cs);
+          extendedNoTiers.complex_surcharge = Math.round(cs);
         }
       }
       if (typeof req.body?.approvalRequired === 'boolean') {
-        extendedUpdates.approval_required = req.body.approvalRequired;
+        extendedNoTiers.approval_required = req.body.approvalRequired;
       }
       if (typeof req.body?.allowDeposit === 'boolean') {
-        extendedUpdates.allow_deposit = req.body.allowDeposit;
+        extendedNoTiers.allow_deposit = req.body.allowDeposit;
       }
       if (req.body?.depositPercent !== undefined) {
         const dp = Number(req.body.depositPercent);
         if (Number.isFinite(dp) && dp >= 10 && dp <= 90) {
-          extendedUpdates.deposit_percent = Math.round(dp);
+          extendedNoTiers.deposit_percent = Math.round(dp);
         }
       }
       if (req.body?.includedRevisions !== undefined) {
         const ir = Number(req.body.includedRevisions);
         if (Number.isFinite(ir) && ir >= 0 && ir <= 10) {
-          extendedUpdates.included_revisions = Math.round(ir);
+          extendedNoTiers.included_revisions = Math.round(ir);
         }
       }
       if (typeof req.body?.revisionPolicy === 'string' && req.body.revisionPolicy.trim()) {
-        extendedUpdates.revision_policy = req.body.revisionPolicy.trim().slice(0, 400);
+        extendedNoTiers.revision_policy = req.body.revisionPolicy.trim().slice(0, 400);
+      }
+
+      const extendedWithTiers: Record<string, unknown> = { ...extendedNoTiers };
+      const hasTiersUpdate = Array.isArray(req.body?.pricingTiers);
+      const sanitizedTiers = hasTiersUpdate ? sanitizePricingTiers(req.body.pricingTiers) : [];
+      if (hasTiersUpdate) {
+        extendedWithTiers.pricing_tiers = sanitizedTiers;
       }
 
       try {
+        let tiersSchemaPending = false;
         const { error: updErr } = await supabase
           .from('services')
-          .update(extendedUpdates)
+          .update(extendedWithTiers)
           .eq('id', serviceId);
 
         if (updErr) {
           if (isMissingColumnError(updErr)) {
-            const { error: baseErr } = await supabase
+            if (hasTiersUpdate && sanitizedTiers.length > 0) tiersSchemaPending = true;
+            const { error: extErr } = await supabase
               .from('services')
-              .update(updates)
+              .update(extendedNoTiers)
               .eq('id', serviceId);
-            if (baseErr) throw baseErr;
+            if (extErr) {
+              if (isMissingColumnError(extErr)) {
+                const { error: baseErr } = await supabase
+                  .from('services')
+                  .update(updates)
+                  .eq('id', serviceId);
+                if (baseErr) throw baseErr;
+              } else {
+                throw extErr;
+              }
+            }
           } else {
             throw updErr;
           }
@@ -2729,7 +3191,7 @@ export function createApiRouter(): Router {
         }
 
         invalidateCatalogueCache();
-        res.json({ ok: true });
+        res.json({ ok: true, tiersSchemaPending });
       } catch (err) {
         console.error('[PATCH /api/admin/services Error]', err);
         res.status(500).json({ error: 'Could not update service.' });
@@ -2737,11 +3199,11 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Quick inline base price update
+  // Quick inline base price update (Owner-only)
   router.patch(
     '/admin/services/:serviceId/price',
     requireAuth,
-    requireStaffOrOwner,
+    requireOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
@@ -2771,11 +3233,11 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Delete or archive service (preserves historical orders automatically)
+  // Delete or archive service (Owner-only; preserves historical orders automatically)
   router.delete(
     '/admin/services/:serviceId',
     requireAuth,
-    requireStaffOrOwner,
+    requireOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
@@ -2810,6 +3272,278 @@ export function createApiRouter(): Router {
     }
   );
 
+  // Bulk import categories, services, pricing tiers & add-ons in one validated batch (Owner-only)
+  router.post(
+    '/admin/catalogue/bulk-import',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const rawRows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+      const duplicateStrategy: 'skip' | 'update' =
+        req.body?.duplicateStrategy === 'update' ? 'update' : 'skip';
+
+      if (rawRows.length === 0) {
+        res.status(400).json({ error: 'Provide at least one service row to import.' });
+        return;
+      }
+      if (rawRows.length > 200) {
+        res.status(400).json({ error: 'Maximum 200 services per import batch. Split larger lists into two imports.' });
+        return;
+      }
+
+      try {
+        const [existingCatsRes, existingSrvsRes] = await Promise.all([
+          supabase.from('service_categories').select('id, name, sort_order'),
+          supabase.from('services').select('id, name, category'),
+        ]);
+
+        const existingCats = existingCatsRes.data ?? [];
+        const existingSrvs = existingSrvsRes.data ?? [];
+
+        const catMapByLower = new Map<string, string>();
+        let nextSortOrder = 0;
+        for (const c of existingCats) {
+          catMapByLower.set(String(c.name).trim().toLowerCase(), String(c.name));
+          nextSortOrder = Math.max(nextSortOrder, Number(c.sort_order ?? 0) + 1);
+        }
+
+        const srvMapByKey = new Map<string, string>();
+        for (const s of existingSrvs) {
+          srvMapByKey.set(
+            `${String(s.category).trim().toLowerCase()}::${String(s.name).trim().toLowerCase()}`,
+            String(s.id)
+          );
+        }
+
+        let categoriesCreated = 0;
+        let servicesCreated = 0;
+        let servicesUpdated = 0;
+        let servicesSkipped = 0;
+        let tiersSchemaPending = false;
+
+        for (const raw of rawRows) {
+          if (!raw || typeof raw !== 'object') continue;
+          const rec = raw as Record<string, unknown>;
+          const rawCategory =
+            typeof rec.category === 'string' ? rec.category.trim().slice(0, 80) : '';
+          const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 120) : '';
+          if (rawCategory.length < 2 || name.length < 2) continue;
+
+          const pricingTiers = sanitizePricingTiers(rec.pricingTiers);
+          const rawPrice = Number(rec.basePrice);
+          const minTierPrice =
+            pricingTiers.length > 0 ? Math.min(...pricingTiers.map((t) => t.price)) : null;
+          const basePrice =
+            Number.isFinite(rawPrice) && rawPrice >= 100
+              ? Math.round(rawPrice)
+              : minTierPrice ?? 0;
+          if (!Number.isFinite(basePrice) || basePrice < 100 || basePrice > 50_000_000) continue;
+
+          // Ensure category exists (auto-create if new)
+          const catKey = rawCategory.toLowerCase();
+          let canonicalCategory = catMapByLower.get(catKey);
+          if (!canonicalCategory) {
+            const newCatId = `cat-${crypto.randomUUID().slice(0, 8)}`;
+            const { error: catErr } = await supabase.from('service_categories').insert({
+              id: newCatId,
+              name: rawCategory,
+              display_title: rawCategory,
+              description: `Digital services under ${rawCategory}.`,
+              image_url: null,
+              image_alt: `${rawCategory} at OHIS Cyber Space`,
+              icon_key: 'description',
+              sort_order: nextSortOrder,
+              is_active: true,
+            });
+            if (!catErr) {
+              categoriesCreated += 1;
+              nextSortOrder += 1;
+            }
+            canonicalCategory = rawCategory;
+            catMapByLower.set(catKey, canonicalCategory);
+          }
+
+          const quoteMode =
+            typeof rec.quoteMode === 'string' && VALID_QUOTE_MODES.has(rec.quoteMode.trim())
+              ? rec.quoteMode.trim()
+              : 'Automatic';
+          const perPagePrice = Math.max(
+            0,
+            Math.min(500_000, Math.round(Number(rec.perPagePrice) || 0))
+          );
+          const expressFee =
+            rec.expressFee !== undefined && Number.isFinite(Number(rec.expressFee))
+              ? Math.max(0, Math.min(50_000_000, Math.round(Number(rec.expressFee))))
+              : 0;
+          const turnaround =
+            typeof rec.turnaround === 'string' && rec.turnaround.trim()
+              ? rec.turnaround.trim().slice(0, 60)
+              : '24h Turnaround';
+          const shortSubtitle =
+            typeof rec.shortSubtitle === 'string' && rec.shortSubtitle.trim()
+              ? rec.shortSubtitle.trim().slice(0, 160)
+              : `${canonicalCategory} service`;
+          const description =
+            typeof rec.description === 'string' && rec.description.trim()
+              ? rec.description.trim().slice(0, 1200)
+              : `Fast, professionally handled ${name.toLowerCase()} delivered directly in your OHIS Cyber Space portal.`;
+          const addons = sanitizeAddonsArray(rec.addons);
+
+          const srvKey = `${canonicalCategory.toLowerCase()}::${name.toLowerCase()}`;
+          const existingId = srvMapByKey.get(srvKey);
+
+          if (existingId) {
+            if (duplicateStrategy === 'skip') {
+              servicesSkipped += 1;
+              continue;
+            }
+            const baseUpd = {
+              quote_mode: quoteMode,
+              base_price: basePrice,
+              express_fee: expressFee,
+              turnaround,
+              short_subtitle: shortSubtitle,
+              description,
+              is_active: true,
+              updated_at: new Date().toISOString(),
+            };
+            const extNoTiers = { ...baseUpd, per_page_price: perPagePrice };
+            const { error: updErr } = await supabase
+              .from('services')
+              .update({ ...extNoTiers, pricing_tiers: pricingTiers })
+              .eq('id', existingId);
+            if (updErr) {
+              if (isMissingColumnError(updErr)) {
+                if (pricingTiers.length > 0) tiersSchemaPending = true;
+                const { error: fbErr } = await supabase
+                  .from('services')
+                  .update(extNoTiers)
+                  .eq('id', existingId);
+                if (fbErr && isMissingColumnError(fbErr)) {
+                  await supabase.from('services').update(baseUpd).eq('id', existingId);
+                } else if (fbErr) {
+                  throw fbErr;
+                }
+              } else {
+                throw updErr;
+              }
+            }
+            if (addons.length > 0) {
+              await supabase.from('service_addons').delete().eq('service_id', existingId);
+              await supabase.from('service_addons').insert(
+                addons.map((a, idx) => ({
+                  id: `addon-${existingId.slice(-4)}-${crypto.randomUUID().slice(0, 6)}`,
+                  service_id: existingId,
+                  label: a.label,
+                  price: a.price,
+                  sort_order: idx,
+                }))
+              );
+            }
+            servicesUpdated += 1;
+          } else {
+            const newId = `srv-${crypto.randomUUID().slice(0, 8)}`;
+            const slug = `${name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 60)}-${newId.slice(-4)}`;
+
+            const baseRow = {
+              id: newId,
+              slug,
+              name,
+              short_subtitle: shortSubtitle,
+              category: canonicalCategory,
+              quote_mode: quoteMode,
+              turnaround,
+              turnaround_hours: turnaround.toLowerCase().includes('same') ? 6 : 24,
+              base_price: basePrice,
+              express_fee: expressFee,
+              express_label: 'Express Priority Delivery',
+              description,
+              included: [
+                {
+                  title: 'Verified Quality Check',
+                  detail: 'Reviewed by our OHIS Cyber Space specialist before delivery.',
+                },
+                {
+                  title: 'Private Portal Delivery',
+                  detail: 'Download completed files securely from your order page.',
+                },
+              ],
+              required_docs: ['Brief description and any supporting reference files'],
+              popularity: 80,
+              featured: false,
+              icon_key: 'description',
+              is_active: true,
+            };
+            const extNoTiers = {
+              ...baseRow,
+              per_page_price: perPagePrice,
+              complex_surcharge: 2000,
+              approval_required: quoteMode !== 'Automatic',
+              allow_deposit: basePrice >= 10000,
+              deposit_percent: 50,
+              included_revisions: 2,
+              revision_policy:
+                'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
+            };
+
+            const { error: insErr } = await supabase
+              .from('services')
+              .insert({ ...extNoTiers, pricing_tiers: pricingTiers });
+            if (insErr) {
+              if (isMissingColumnError(insErr)) {
+                if (pricingTiers.length > 0) tiersSchemaPending = true;
+                const { error: fbErr } = await supabase.from('services').insert(extNoTiers);
+                if (fbErr && isMissingColumnError(fbErr)) {
+                  const { error: bErr } = await supabase.from('services').insert(baseRow);
+                  if (bErr) throw bErr;
+                } else if (fbErr) {
+                  throw fbErr;
+                }
+              } else {
+                throw insErr;
+              }
+            }
+
+            if (addons.length > 0) {
+              await supabase.from('service_addons').insert(
+                addons.map((a, idx) => ({
+                  id: `addon-${newId.slice(-4)}-${crypto.randomUUID().slice(0, 6)}`,
+                  service_id: newId,
+                  label: a.label,
+                  price: a.price,
+                  sort_order: idx,
+                }))
+              );
+            }
+
+            srvMapByKey.set(srvKey, newId);
+            servicesCreated += 1;
+          }
+        }
+
+        invalidateCatalogueCache();
+        res.status(201).json({
+          ok: true,
+          categoriesCreated,
+          servicesCreated,
+          servicesUpdated,
+          servicesSkipped,
+          tiersSchemaPending,
+        });
+      } catch (err) {
+        console.error('[POST /api/admin/catalogue/bulk-import Error]', err);
+        res.status(500).json({ error: 'Bulk import failed. Please verify your rows and try again.' });
+      }
+    }
+  );
+
   router.post(
     '/admin/orders/:orderId/quote',
     requireAuth,
@@ -2835,6 +3569,10 @@ export function createApiRouter(): Router {
         if (ordErr) throw ordErr;
         if (!order) {
           res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+        if (!canProfileAccessOrder(req.authProfile!, order)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
           return;
         }
 
@@ -2943,6 +3681,10 @@ export function createApiRouter(): Router {
           res.status(404).json({ error: 'Order not found.' });
           return;
         }
+        if (!canProfileAccessOrder(req.authProfile!, order)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
+          return;
+        }
 
         const nextStage = Math.max(2, Number(order.stage_index));
         const baseUpd = {
@@ -3003,6 +3745,10 @@ export function createApiRouter(): Router {
         if (ordErr) throw ordErr;
         if (!order) {
           res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+        if (!canProfileAccessOrder(req.authProfile!, order)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
           return;
         }
 
@@ -3092,6 +3838,10 @@ export function createApiRouter(): Router {
           res.status(404).json({ error: 'Order not found.' });
           return;
         }
+        if (!canProfileAccessOrder(req.authProfile!, order)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
+          return;
+        }
 
         const baseUpd = {
           updated_at: new Date().toISOString(),
@@ -3176,13 +3926,17 @@ export function createApiRouter(): Router {
       try {
         const { data: order, error: ordErr } = await supabase
           .from('orders')
-          .select('id, customer_id, customer_name, service_title')
+          .select('*')
           .eq('id', req.params.orderId)
           .maybeSingle();
 
         if (ordErr) throw ordErr;
         if (!order) {
           res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+        if (!canProfileAccessOrder(req.authProfile!, order)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
           return;
         }
 
@@ -3269,13 +4023,17 @@ export function createApiRouter(): Router {
       try {
         const { data: order, error: ordErr } = await supabase
           .from('orders')
-          .select('id, stage_index, customer_id, customer_name, service_title')
+          .select('*')
           .eq('id', req.params.orderId)
           .maybeSingle();
 
         if (ordErr) throw ordErr;
         if (!order) {
           res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+        if (!canProfileAccessOrder(req.authProfile!, order)) {
+          res.status(403).json({ error: 'This order is assigned to another specialist.' });
           return;
         }
 
@@ -3501,6 +4259,345 @@ export function createApiRouter(): Router {
       } catch (err) {
         console.error('[PATCH team role Error]', err);
         res.status(500).json({ error: 'Could not update team member role.' });
+      }
+    }
+  );
+
+  // Owner-only: Assign or reassign a customer order to a staff member, Owner, or back to Unassigned Queue
+  router.patch(
+    '/admin/orders/:orderId/assign',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const rawAssignee = req.body?.assigneeUserId;
+      const assigneeUserId =
+        typeof rawAssignee === 'string' && rawAssignee.trim().length > 0
+          ? rawAssignee.trim()
+          : null;
+
+      try {
+        const { data: order, error: ordErr } = await supabase
+          .from('orders')
+          .select('id, stage_index, service_title')
+          .eq('id', req.params.orderId)
+          .maybeSingle();
+
+        if (ordErr) throw ordErr;
+        if (!order) {
+          res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+
+        let assigneeName: string | null = null;
+        if (assigneeUserId) {
+          const { data: targetProfile, error: profErr } = await supabase
+            .from('profiles')
+            .select('clerk_user_id, full_name, role')
+            .eq('clerk_user_id', assigneeUserId)
+            .maybeSingle();
+
+          if (profErr) throw profErr;
+          if (!targetProfile || (targetProfile.role !== 'staff' && targetProfile.role !== 'owner')) {
+            res.status(400).json({ error: 'Selected assignee must be an active Staff or Owner member.' });
+            return;
+          }
+          assigneeName = String(targetProfile.full_name);
+        }
+
+        const nowIso = new Date().toISOString();
+        const { error: updErr } = await supabase
+          .from('orders')
+          .update({
+            assigned_to_user_id: assigneeUserId,
+            assigned_to_name: assigneeName,
+            assigned_at: assigneeUserId ? nowIso : null,
+            updated_at: nowIso,
+          })
+          .eq('id', order.id);
+
+        if (updErr) {
+          if (isMissingColumnError(updErr)) {
+            res.status(400).json({
+              error:
+                'Run supabase/migrations/005_staff_dispatch_and_live_messaging.sql in Supabase SQL Editor to enable order assignment.',
+              dispatchSchemaPending: true,
+            });
+            return;
+          }
+          throw updErr;
+        }
+
+        const threadLabel = assigneeName || 'OHIS Cyber Space Specialist';
+        await supabase
+          .from('message_threads')
+          .update({ assigned_to: threadLabel, updated_at: nowIso })
+          .eq('order_id', order.id);
+
+        await supabase.from('order_timeline_events').insert({
+          order_id: order.id,
+          stage: Math.max(1, Math.min(10, Number(order.stage_index ?? 1))),
+          title: assigneeName ? `Assigned to ${assigneeName}` : 'Returned to Unassigned Queue',
+          detail: assigneeName
+            ? `Order dispatched to ${assigneeName} for fulfillment and customer messaging.`
+            : 'Order moved back to the open team queue.',
+        });
+
+        res.json({ ok: true, assignedToUserId: assigneeUserId, assignedToName: assigneeName });
+      } catch (err) {
+        console.error('[PATCH order assign Error]', err);
+        res.status(500).json({ error: 'Could not update order assignment.' });
+      }
+    }
+  );
+
+  // Staff or Owner: Claim an unassigned order from the queue
+  router.post(
+    '/admin/orders/:orderId/claim',
+    requireAuth,
+    requireStaffOrOwner,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const profile = req.authProfile!;
+
+      try {
+        const { data: order, error: ordErr } = await supabase
+          .from('orders')
+          .select('*')
+          .eq('id', req.params.orderId)
+          .maybeSingle();
+
+        if (ordErr) throw ordErr;
+        if (!order) {
+          res.status(404).json({ error: 'Order not found.' });
+          return;
+        }
+
+        const existingAssignee =
+          typeof order.assigned_to_user_id === 'string' && order.assigned_to_user_id.trim()
+            ? String(order.assigned_to_user_id)
+            : null;
+        if (existingAssignee && existingAssignee !== profile.clerkUserId) {
+          res.status(409).json({
+            error: `This order is already assigned to ${order.assigned_to_name || 'another specialist'}.`,
+          });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        const { error: updErr } = await supabase
+          .from('orders')
+          .update({
+            assigned_to_user_id: profile.clerkUserId,
+            assigned_to_name: profile.fullName,
+            assigned_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq('id', order.id);
+
+        if (updErr) {
+          if (isMissingColumnError(updErr)) {
+            res.status(400).json({
+              error:
+                'Run supabase/migrations/005_staff_dispatch_and_live_messaging.sql in Supabase SQL Editor to enable claiming orders.',
+              dispatchSchemaPending: true,
+            });
+            return;
+          }
+          throw updErr;
+        }
+
+        await supabase
+          .from('message_threads')
+          .update({ assigned_to: profile.fullName, updated_at: nowIso })
+          .eq('order_id', order.id);
+
+        await supabase.from('order_timeline_events').insert({
+          order_id: order.id,
+          stage: Math.max(1, Math.min(10, Number(order.stage_index ?? 1))),
+          title: `Claimed by ${profile.fullName}`,
+          detail: `${formatResponderLabel(profile)} claimed this request from the team queue.`,
+        });
+
+        res.json({
+          ok: true,
+          assignedToUserId: profile.clerkUserId,
+          assignedToName: profile.fullName,
+        });
+      } catch (err) {
+        console.error('[POST order claim Error]', err);
+        res.status(500).json({ error: 'Could not claim this order.' });
+      }
+    }
+  );
+
+  // Owner-only: Add/Pre-approve a staff member by email with specialty tags (or upgrade existing user)
+  router.post(
+    '/admin/team/invite',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const email =
+        typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const fullName =
+        typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 100) : '';
+      const role = req.body?.role === 'owner' ? 'owner' : 'staff';
+      const specialties = sanitizeSpecialties(req.body?.specialties);
+
+      if (!isValidEmailAddress(email)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+
+      try {
+        const nowIso = new Date().toISOString();
+        const { data: existingProfile } = await supabase
+          .from('profiles')
+          .select('clerk_user_id, email, full_name, role')
+          .eq('email', email)
+          .maybeSingle();
+
+        if (existingProfile) {
+          if (isProtectedOwnerEmail(email) && role !== 'owner') {
+            res.status(400).json({ error: 'Primary owner emails cannot be demoted to staff.' });
+            return;
+          }
+          const baseUpd = { role, updated_at: nowIso };
+          const { error: updErr } = await supabase
+            .from('profiles')
+            .update({ ...baseUpd, specialties })
+            .eq('clerk_user_id', existingProfile.clerk_user_id);
+
+          if (updErr) {
+            if (isMissingColumnError(updErr)) {
+              const { error: fbErr } = await supabase
+                .from('profiles')
+                .update(baseUpd)
+                .eq('clerk_user_id', existingProfile.clerk_user_id);
+              if (fbErr) throw fbErr;
+              res.json({ ok: true, mode: 'upgraded', dispatchSchemaPending: true });
+              return;
+            }
+            throw updErr;
+          }
+          res.json({ ok: true, mode: 'upgraded' });
+          return;
+        }
+
+        const inviteId = `inv-${crypto.randomUUID().slice(0, 12)}`;
+        const { data: inviteRow, error: invErr } = await supabase
+          .from('staff_invites')
+          .upsert(
+            {
+              id: inviteId,
+              email,
+              full_name: fullName || email.split('@')[0],
+              role,
+              specialties,
+              invited_by: req.authProfile!.clerkUserId,
+              updated_at: nowIso,
+            },
+            { onConflict: 'email' }
+          )
+          .select('*')
+          .single();
+
+        if (invErr) {
+          const info = extractSupabaseError(invErr);
+          if (info.isMissingTable) {
+            res.status(400).json({
+              error:
+                'Run supabase/migrations/005_staff_dispatch_and_live_messaging.sql in Supabase SQL Editor to enable pre-approved staff invites.',
+              dispatchSchemaPending: true,
+            });
+            return;
+          }
+          throw invErr;
+        }
+
+        res.status(201).json({
+          ok: true,
+          mode: 'invited',
+          invite: inviteRow
+            ? {
+                id: String(inviteRow.id),
+                email: String(inviteRow.email),
+                fullName: String(inviteRow.full_name || inviteRow.email),
+                role: inviteRow.role === 'owner' ? 'owner' : 'staff',
+                specialties: sanitizeSpecialties(inviteRow.specialties),
+                createdAt: formatTimestampLabel(inviteRow.created_at),
+              }
+            : undefined,
+        });
+      } catch (err) {
+        console.error('[POST team invite Error]', err);
+        res.status(500).json({ error: 'Could not save staff invitation.' });
+      }
+    }
+  );
+
+  // Owner-only: Revoke a pending staff invite
+  router.delete(
+    '/admin/team/invites/:inviteId',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      try {
+        const { error } = await supabase
+          .from('staff_invites')
+          .delete()
+          .eq('id', req.params.inviteId);
+        if (error) throw error;
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[DELETE team invite Error]', err);
+        res.status(500).json({ error: 'Could not remove pending invite.' });
+      }
+    }
+  );
+
+  // Owner-only: Update specialty tags for an existing team member
+  router.patch(
+    '/admin/team/:clerkUserId/specialties',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const specialties = sanitizeSpecialties(req.body?.specialties);
+
+      try {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ specialties, updated_at: new Date().toISOString() })
+          .eq('clerk_user_id', req.params.clerkUserId);
+
+        if (error) {
+          if (isMissingColumnError(error)) {
+            res.status(400).json({
+              error:
+                'Run supabase/migrations/005_staff_dispatch_and_live_messaging.sql in Supabase SQL Editor to save staff specialties.',
+              dispatchSchemaPending: true,
+            });
+            return;
+          }
+          throw error;
+        }
+        res.json({ ok: true, specialties });
+      } catch (err) {
+        console.error('[PATCH team specialties Error]', err);
+        res.status(500).json({ error: 'Could not update staff specialties.' });
       }
     }
   );

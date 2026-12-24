@@ -713,6 +713,57 @@ export function getDefaultCategoriesFormatted() {
   }));
 }
 
+export interface PricingTierRecord {
+  id: string;
+  name: string;
+  price: number;
+  turnaround?: string;
+  summary?: string;
+  features: string[];
+  isPopular?: boolean;
+}
+
+export function sanitizePricingTiers(raw: unknown): PricingTierRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PricingTierRecord[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 60) : '';
+    const price = Number(rec.price);
+    if (!name || !Number.isFinite(price) || price < 100 || price > 50_000_000) continue;
+    const rawId = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim().slice(0, 64) : '';
+    const id = rawId || `tier-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${i + 1}`;
+    const turnaround =
+      typeof rec.turnaround === 'string' && rec.turnaround.trim()
+        ? rec.turnaround.trim().slice(0, 60)
+        : undefined;
+    const summary =
+      typeof rec.summary === 'string' && rec.summary.trim()
+        ? rec.summary.trim().slice(0, 180)
+        : undefined;
+    const features = Array.isArray(rec.features)
+      ? rec.features
+          .filter((f): f is string => typeof f === 'string')
+          .map((f) => f.trim().slice(0, 140))
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
+    out.push({
+      id,
+      name,
+      price: Math.round(price),
+      turnaround,
+      summary,
+      features,
+      isPopular: Boolean(rec.isPopular),
+    });
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
 export function getDefaultServicesFormatted() {
   return DEFAULT_SERVICES_SEED.map((row) => ({
     id: row.id,
@@ -739,6 +790,7 @@ export function getDefaultServicesFormatted() {
         : row.id === 'srv-web-landing'
         ? 'Includes 3 rounds of design & copy revisions prior to final launch handover.'
         : 'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
+    pricingTiers: [] as PricingTierRecord[],
     description: row.description,
     included: row.included,
     requiredDocs: row.required_docs,
@@ -945,6 +997,7 @@ export async function fetchAllServices(supabase: SupabaseClient, includeInactive
         typeof row.revision_policy === 'string' && row.revision_policy.trim()
           ? row.revision_policy.trim()
           : `Includes up to ${includedRevisions} rounds of reasonable adjustments aligned to your original brief.`,
+      pricingTiers: sanitizePricingTiers(row.pricing_tiers),
       description: String(row.description),
       included: Array.isArray(row.included) ? row.included : [],
       requiredDocs: Array.isArray(row.required_docs) ? row.required_docs : [],
@@ -975,10 +1028,12 @@ function formatCataloguePrompt(
     category: string;
     quoteMode: string;
     basePrice: number;
+    perPagePrice?: number;
     turnaround: string;
     expressFee: number;
     expressLabel: string;
     description: string;
+    pricingTiers?: PricingTierRecord[];
     addons: { label: string; price: number }[];
   }[]
 ): string {
@@ -1002,6 +1057,21 @@ function formatCataloguePrompt(
       lines.push(`   - Custom requests available upon owner review.`);
     } else {
       for (const s of list) {
+        const tiersPart =
+          s.pricingTiers && s.pricingTiers.length > 0
+            ? ` Packages: ${s.pricingTiers
+                .map(
+                  (t) =>
+                    `${t.name} ₦${t.price.toLocaleString('en-NG')}${
+                      t.turnaround ? ` (${t.turnaround})` : ''
+                    }`
+                )
+                .join(' | ')}.`
+            : '';
+        const perPagePart =
+          s.perPagePrice && s.perPagePrice > 0
+            ? `; +₦${s.perPagePrice.toLocaleString('en-NG')}/extra page`
+            : '';
         const expressPart =
           s.expressFee > 0
             ? `; ${s.expressLabel} +₦${s.expressFee.toLocaleString('en-NG')}`
@@ -1013,7 +1083,7 @@ function formatCataloguePrompt(
                 .join(', ')}.`
             : '';
         lines.push(
-          `   - ${s.name}: from ₦${s.basePrice.toLocaleString('en-NG')} (${s.quoteMode} quotation; ${s.turnaround}${expressPart}). ${s.description}${addonPart}`
+          `   - ${s.name}: from ₦${s.basePrice.toLocaleString('en-NG')} (${s.quoteMode} quotation; ${s.turnaround}${perPagePart}${expressPart}).${tiersPart} ${s.description}${addonPart}`
         );
       }
     }
@@ -1055,10 +1125,12 @@ export async function buildLiveOhisCatalogueSection(): Promise<string> {
     category: s.category,
     quoteMode: s.quote_mode,
     basePrice: s.base_price,
+    perPagePrice: s.quote_mode === 'Per-Page' ? 150 : 0,
     turnaround: s.turnaround,
     expressFee: s.express_fee,
     expressLabel: s.express_label,
     description: s.description,
+    pricingTiers: [] as PricingTierRecord[],
     addons: s.addons,
   }));
   return formatCataloguePrompt(fallbackCategories, fallbackServices);

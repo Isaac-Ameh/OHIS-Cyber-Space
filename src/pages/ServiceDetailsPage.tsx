@@ -1,6 +1,8 @@
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   FileUp,
   RefreshCw,
@@ -17,6 +19,23 @@ export function ServiceDetailsPage() {
   const service = services.find((s) => s.id === selectedServiceId) ?? services[0];
   const defaults = getServiceDefaults(service);
   const proposalMode = resolveServiceProposalMode(service, 'Standard', 1);
+  const tiers = useMemo(() => service.pricingTiers ?? [], [service.pricingTiers]);
+
+  const [selectedTierId, setSelectedTierId] = useState<string>(
+    () => tiers.find((t) => t.isPopular)?.id ?? tiers[0]?.id ?? ''
+  );
+
+  useEffect(() => {
+    setSelectedTierId(tiers.find((t) => t.isPopular)?.id ?? tiers[0]?.id ?? '');
+  }, [service.id, tiers]);
+
+  const selectedTier = useMemo(
+    () =>
+      tiers.length > 0
+        ? tiers.find((t) => t.id === selectedTierId) ?? tiers[0]
+        : null,
+    [tiers, selectedTierId]
+  );
 
   return (
     <PublicLayout>
@@ -54,6 +73,85 @@ export function ServiceDetailsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           {/* Main Detail Column */}
           <div className="lg:col-span-8 space-y-10">
+            {/* Optional Multi-Tier Pricing Packages */}
+            {tiers.length > 0 && (
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A]">
+                    Choose a Package
+                  </h2>
+                  <p className="text-xs font-medium text-slate-500">
+                    {tiers.length} transparent packages · Select one to prefill your request
+                  </p>
+                </div>
+                <div
+                  className={`grid grid-cols-1 ${
+                    tiers.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-2 md:grid-cols-3'
+                  } gap-4`}
+                >
+                  {tiers.map((tier) => {
+                    const isSelected = selectedTier?.id === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => setSelectedTierId(tier.id)}
+                        className={`text-left rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-all ${
+                          isSelected
+                            ? 'border-[#00668A] bg-[#F0F9FF] ring-2 ring-[#38BDF8]/30'
+                            : 'border-slate-200 bg-white hover:border-sky-300'
+                        }`}
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="font-display text-lg font-bold text-[#0B192C]">
+                              {tier.name}
+                              {tier.isPopular && (
+                                <span className="ml-2 text-[11px] font-sans font-semibold text-[#00668A]">
+                                  · Recommended
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="font-display text-3xl font-bold text-[#0B192C] tabular-nums">
+                              {formatNaira(tier.price)}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {tier.turnaround || service.turnaround}
+                            </p>
+                          </div>
+                          {tier.summary && (
+                            <p className="text-xs text-slate-600 leading-relaxed">{tier.summary}</p>
+                          )}
+                          {(tier.features?.length ?? 0) > 0 && (
+                            <ul className="pt-2 border-t border-slate-200/70 space-y-1.5 text-xs text-slate-700">
+                              {tier.features!.map((feat) => (
+                                <li key={feat} className="flex items-start gap-2">
+                                  <Check
+                                    className="w-3.5 h-3.5 text-[#00668A] shrink-0 mt-0.5"
+                                    aria-hidden="true"
+                                  />
+                                  <span>{feat}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                        <p
+                          className={`text-xs font-semibold pt-1 ${
+                            isSelected ? 'text-[#00668A]' : 'text-slate-500'
+                          }`}
+                        >
+                          {isSelected ? 'Selected package' : 'Select package'}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* What Is Included */}
             <section className="space-y-5">
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A]">
@@ -120,13 +218,13 @@ export function ServiceDetailsPage() {
           <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-[0_12px_32px_-20px_rgba(11,25,44,0.12)] space-y-6">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Standard Package
+                {selectedTier ? `${selectedTier.name} Package` : 'Standard Package'}
               </p>
               <p className="font-display text-4xl font-bold text-[#0B192C] tabular-nums mt-1">
-                {formatNaira(service.basePrice)}
+                {formatNaira(selectedTier ? selectedTier.price : service.basePrice)}
               </p>
               <p className="text-sm text-slate-600 mt-1">
-                {service.shortSubtitle} · {service.turnaround}
+                {service.shortSubtitle} · {selectedTier?.turnaround || service.turnaround}
               </p>
             </div>
 
@@ -158,10 +256,24 @@ export function ServiceDetailsPage() {
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => navigate('request', { serviceId: service.id })}
+                onClick={() => {
+                  if (selectedTier) {
+                    openRequestWithHandoff({
+                      mode: 'browse',
+                      serviceId: service.id,
+                      tierId: selectedTier.id,
+                    });
+                  } else {
+                    navigate('request', { serviceId: service.id });
+                  }
+                }}
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#00516E] transition-colors"
               >
-                <span>Start Service Request</span>
+                <span>
+                  {selectedTier
+                    ? `Request ${selectedTier.name} Package`
+                    : 'Start Service Request'}
+                </span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
 
@@ -171,7 +283,10 @@ export function ServiceDetailsPage() {
                   openRequestWithHandoff({
                     mode: 'describe',
                     serviceId: service.id,
-                    descriptionPrompt: `I need help with ${service.name}. `,
+                    tierId: selectedTier?.id,
+                    descriptionPrompt: `I need help with ${service.name}${
+                      selectedTier ? ` (${selectedTier.name} package)` : ''
+                    }. `,
                   })
                 }
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F0F9FF] text-[#00668A] border border-sky-200 text-sm font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#00668A] transition-colors"

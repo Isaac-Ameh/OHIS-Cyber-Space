@@ -10,6 +10,7 @@ export interface AuthenticatedProfile {
   fullName: string;
   avatarUrl: string | null;
   role: UserRole;
+  specialties?: string[];
 }
 
 export interface AuthedRequest extends Request {
@@ -203,23 +204,54 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
 
   const ownerEmails = getOwnerEmailSet();
   let role: UserRole = ownerEmails.has(normalizedEmail) ? 'owner' : 'customer';
+  let specialties: string[] = [];
 
   const supabase = getSupabaseAdmin();
   if (supabase) {
-    const { data: existingById, error: lookupErr } = await supabase
+    let existingById: { clerk_user_id?: string; role?: string; specialties?: unknown } | null = null;
+    const { data: existingRow, error: lookupErr } = await supabase
       .from('profiles')
-      .select('clerk_user_id, role')
+      .select('clerk_user_id, role, specialties')
       .eq('clerk_user_id', clerkUserId)
       .maybeSingle();
 
     if (lookupErr) {
       const info = extractSupabaseError(lookupErr);
-      if (info.isMissingTable) {
+      const isMissingCol =
+        info.code === '42703' ||
+        info.code === 'PGRST204' ||
+        info.message.toLowerCase().includes('specialties');
+      if (isMissingCol) {
+        const { data: fallbackRow, error: fallbackErr } = await supabase
+          .from('profiles')
+          .select('clerk_user_id, role')
+          .eq('clerk_user_id', clerkUserId)
+          .maybeSingle();
+        if (fallbackErr) {
+          const fInfo = extractSupabaseError(fallbackErr);
+          if (fInfo.isMissingTable) {
+            throw new Error(
+              'Database schema is not initialized yet. Please run supabase/migrations/001_phase3_schema.sql in your Supabase SQL Editor.'
+            );
+          }
+        } else {
+          existingById = fallbackRow;
+        }
+      } else if (info.isMissingTable) {
         throw new Error(
           'Database schema is not initialized yet. Please run supabase/migrations/001_phase3_schema.sql in your Supabase SQL Editor.'
         );
+      } else {
+        console.warn('[Profile Lookup Warning]', info.code || 'WARN', info.message);
       }
-      console.warn('[Profile Lookup Warning]', info.code || 'WARN', info.message);
+    } else {
+      existingById = existingRow;
+    }
+
+    if (Array.isArray(existingById?.specialties)) {
+      specialties = existingById.specialties
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, 8);
     }
 
     if (ownerEmails.has(normalizedEmail)) {
@@ -228,18 +260,55 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
       role = existingById.role;
     }
 
+    // Check if this email has a pre-approved staff invite from the Owner
+    let matchedInviteId: string | null = null;
+    try {
+      const { data: inviteRow, error: invErr } = await supabase
+        .from('staff_invites')
+        .select('id, role, specialties')
+        .eq('email', normalizedEmail)
+        .maybeSingle();
+
+      if (!invErr && inviteRow) {
+        matchedInviteId = String(inviteRow.id);
+        if (!ownerEmails.has(normalizedEmail)) {
+          if (inviteRow.role === 'owner' || inviteRow.role === 'staff') {
+            role = inviteRow.role;
+          }
+        }
+        if (Array.isArray(inviteRow.specialties) && inviteRow.specialties.length > 0) {
+          specialties = inviteRow.specialties
+            .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+            .slice(0, 8);
+        }
+      }
+    } catch {
+      // Ignore if staff_invites table has not been migrated yet
+    }
+
+    const baseUpsertPayload: Record<string, unknown> = {
+      clerk_user_id: clerkUserId,
+      email: normalizedEmail,
+      full_name: fullName,
+      avatar_url: avatarUrl,
+      role,
+      updated_at: new Date().toISOString(),
+    };
+
+    const upsertPayload: Record<string, unknown> =
+      specialties.length > 0 ? { ...baseUpsertPayload, specialties } : baseUpsertPayload;
+
     // Handle the case where an account with the same email was re-created in Clerk
-    const { error: upsertErr } = await supabase.from('profiles').upsert(
-      {
-        clerk_user_id: clerkUserId,
-        email: normalizedEmail,
-        full_name: fullName,
-        avatar_url: avatarUrl,
-        role,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'clerk_user_id' }
-    );
+    let { error: upsertErr } = await supabase
+      .from('profiles')
+      .upsert(upsertPayload, { onConflict: 'clerk_user_id' });
+
+    if (upsertErr && extractSupabaseError(upsertErr).message.toLowerCase().includes('specialties')) {
+      const retry = await supabase
+        .from('profiles')
+        .upsert(baseUpsertPayload, { onConflict: 'clerk_user_id' });
+      upsertErr = retry.error;
+    }
 
     if (upsertErr) {
       const info = extractSupabaseError(upsertErr);
@@ -284,6 +353,10 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
         console.warn('[Profile Sync Warning]', info.code || 'WARN', info.message);
       }
     }
+
+    if (matchedInviteId) {
+      await supabase.from('staff_invites').delete().eq('id', matchedInviteId);
+    }
   }
 
   return {
@@ -292,6 +365,7 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
     fullName,
     avatarUrl,
     role,
+    specialties,
   };
 }
 

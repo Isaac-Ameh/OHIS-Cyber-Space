@@ -21,8 +21,19 @@ export interface PricingRuleService {
   revisionPolicy?: string;
 }
 
+export interface PricingTierOption {
+  id: string;
+  name: string;
+  price: number;
+  turnaround?: string;
+  summary?: string;
+  features?: string[];
+  isPopular?: boolean;
+}
+
 export interface PricingCalculationInput {
   service: PricingRuleService;
+  selectedTier?: PricingTierOption | null;
   speed: 'Standard' | 'Express';
   complexity: 'Standard' | 'Complex';
   pageCount: number;
@@ -62,12 +73,21 @@ export function resolveProposalQuotationMode(
 export function calculateAuthoritativeQuote(
   input: PricingCalculationInput
 ): PricingCalculationResult {
-  const { service, speed, complexity, selectedAddons } = input;
+  const { service, selectedTier, speed, complexity, selectedAddons } = input;
   const safePages = Math.max(1, Math.min(500, Math.round(Number(input.pageCount) || 1)));
 
   const proposalMode = resolveProposalQuotationMode(service, complexity, safePages);
+  const effectiveBasePrice =
+    selectedTier && Number.isFinite(selectedTier.price) && selectedTier.price >= 100
+      ? Math.round(selectedTier.price)
+      : Math.round(service.basePrice);
+  const baseLineLabel =
+    selectedTier && selectedTier.name
+      ? `${service.name} (${selectedTier.name} Package)`
+      : service.name;
+
   const lineItems: { label: string; amount: number }[] = [
-    { label: service.name, amount: Math.round(service.basePrice) },
+    { label: baseLineLabel, amount: effectiveBasePrice },
   ];
 
   const perPageRate = Math.max(0, Math.round(Number(service.perPagePrice) || 0));

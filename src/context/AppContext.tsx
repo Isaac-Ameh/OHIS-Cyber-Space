@@ -17,6 +17,9 @@ import {
   INITIAL_THREADS,
 } from '../data/seed';
 import type {
+  BulkImportServiceRow,
+  BulkImportSummary,
+  ChatMessage,
   CustomerSummary,
   EscalationItem,
   MessageThread,
@@ -28,6 +31,7 @@ import type {
   RouteName,
   ServiceCategoryItem,
   ServiceItem,
+  StaffInvite,
   SupportContactContext,
   TeamMember,
   UserProfile,
@@ -57,6 +61,7 @@ interface ToastState {
 interface AppContextValue extends PersistedState {
   customers: CustomerSummary[];
   teamMembers: TeamMember[];
+  staffInvites: StaffInvite[];
   route: RouteName;
   selectedServiceId: string;
   selectedOrderId: string;
@@ -72,6 +77,11 @@ interface AppContextValue extends PersistedState {
   workspaceSynced: boolean;
   currentUserProfile: UserProfile | null;
   isAdminUser: boolean;
+  isOwnerUser: boolean;
+  tiersSchemaPending: boolean;
+  dismissTiersSchemaNotice: () => void;
+  dispatchSchemaPending: boolean;
+  dismissDispatchSchemaNotice: () => void;
   ownerCustomerPreview: boolean;
   supportContactContext: SupportContactContext | null;
   requestHandoff: RequestHandoffContext | null;
@@ -111,6 +121,7 @@ interface AppContextValue extends PersistedState {
   dismissToast: () => void;
   submitServiceRequest: (payload: {
     serviceId: string;
+    tierId?: string;
     speed: 'Standard' | 'Express';
     complexity?: 'Standard' | 'Complex';
     pageCount?: number;
@@ -139,6 +150,7 @@ interface AppContextValue extends PersistedState {
     attachmentName?: string,
     asAdmin?: boolean
   ) => Promise<void>;
+  syncThreadMessages: (threadId: string) => Promise<void>;
   escalateToOwner: (topic: string, summary: string, threadId: string) => Promise<string | undefined>;
   adminIssueQuote: (orderId: string, amount: number, note?: string) => Promise<void>;
   adminApproveOrder: (orderId: string, note?: string) => Promise<void>;
@@ -146,14 +158,21 @@ interface AppContextValue extends PersistedState {
   adminRequestMoreInfo: (orderId: string, note: string) => Promise<boolean>;
   adminAdvanceStage: (orderId: string, deliverableName?: string, rawFile?: File) => Promise<void>;
   adminSetOrderStage: (orderId: string, stageIndex: number, detail?: string) => Promise<void>;
+  adminAssignOrder: (orderId: string, assigneeUserId: string | null) => Promise<boolean>;
+  adminClaimOrder: (orderId: string) => Promise<boolean>;
   adminSendReminder: (orderId: string) => void;
   adminCreateCategory: (
     category: Omit<ServiceCategoryItem, 'id' | 'sortOrder' | 'isActive'>
   ) => Promise<boolean>;
   adminUpdateCategory: (
     categoryId: string,
-    updates: Partial<Omit<ServiceCategoryItem, 'id' | 'name'>>
+    updates: Partial<Omit<ServiceCategoryItem, 'id'>>
   ) => Promise<boolean>;
+  adminDeleteCategory: (
+    categoryId: string,
+    options?: { reassignToCategory?: string; archiveOnly?: boolean }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  adminReorderCategories: (orderedIds: string[]) => Promise<boolean>;
   adminAddService: (service: Omit<ServiceItem, 'id' | 'slug' | 'popularity'>) => Promise<boolean>;
   adminUpdateService: (
     serviceId: string,
@@ -162,10 +181,22 @@ interface AppContextValue extends PersistedState {
   adminToggleServiceActive: (serviceId: string, isActive: boolean) => Promise<void>;
   adminDeleteService: (serviceId: string) => Promise<void>;
   adminUpdateServicePrice: (serviceId: string, newBasePrice: number) => Promise<void>;
+  adminBulkImportCatalogue: (
+    rows: BulkImportServiceRow[],
+    duplicateStrategy: 'skip' | 'update'
+  ) => Promise<BulkImportSummary>;
   adminResolveEscalation: (escId: string) => Promise<void>;
   adminMarkEscalationRead: (escId: string) => Promise<void>;
   adminMarkAllNotificationsRead: () => Promise<void>;
   adminUpdateMemberRole: (clerkUserId: string, role: UserRole) => Promise<boolean>;
+  adminUpdateMemberSpecialties: (clerkUserId: string, specialties: string[]) => Promise<boolean>;
+  adminInviteStaff: (payload: {
+    email: string;
+    fullName?: string;
+    role?: 'staff' | 'owner';
+    specialties: string[];
+  }) => Promise<{ ok: boolean; status?: 'upgraded' | 'invited'; error?: string }>;
+  adminRevokeStaffInvite: (inviteId: string) => Promise<boolean>;
   adminUploadBrandLogo: (file: File) => Promise<{ ok: boolean; error?: string }>;
   adminRemoveBrandLogo: () => Promise<boolean>;
   resetDemoData: () => void;
@@ -288,6 +319,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
   const [liveCustomers, setLiveCustomers] = useState<CustomerSummary[] | null>(null);
   const [liveTeamMembers, setLiveTeamMembers] = useState<TeamMember[] | null>(null);
+  const [liveStaffInvites, setLiveStaffInvites] = useState<StaffInvite[]>([]);
+  const [localTeamSpecialties, setLocalTeamSpecialties] = useState<Record<string, string[]>>({
+    'preview-staff-1': ['Education & Exams', 'Online Registrations'],
+  });
   const [workspaceSynced, setWorkspaceSynced] = useState<boolean>(false);
   const [ownerCustomerPreview, setOwnerCustomerPreview] = useState<boolean>(false);
   const [supportContactContext, setSupportContactContext] =
@@ -295,6 +330,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [requestHandoff, setRequestHandoff] = useState<RequestHandoffContext | null>(null);
   const [backendLoading, setBackendLoading] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [tiersSchemaPending, setTiersSchemaPending] = useState<boolean>(false);
+  const [dispatchSchemaPending, setDispatchSchemaPending] = useState<boolean>(false);
   const [brandLogoUrl, setBrandLogoUrl] = useState<string | null>(() => {
     try {
       return window.localStorage.getItem('ohis_brand_logo_v1');
@@ -304,10 +341,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [brandLogoFileName, setBrandLogoFileName] = useState<string | null>(null);
   const autoRoutedUserRef = useRef<string | null>(null);
+  const threadsRef = useRef<MessageThread[]>(state.threads);
+  threadsRef.current = state.threads;
 
   const isLiveBackend = Boolean(clerkConfigured && supabaseConfigured && isSignedIn);
   const isAdminUser =
     currentUserProfile?.role === 'owner' || currentUserProfile?.role === 'staff';
+  const isOwnerUser = isLiveBackend
+    ? currentUserProfile?.role === 'owner'
+    : !currentUserProfile || currentUserProfile.role === 'owner';
+
+  const dismissTiersSchemaNotice = useCallback(() => setTiersSchemaPending(false), []);
+  const dismissDispatchSchemaNotice = useCallback(() => setDispatchSchemaPending(false), []);
 
   const showToast = useCallback((message: string, tone: ToastState['tone'] = 'info') => {
     setToast({ message, tone });
@@ -417,6 +462,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCurrentUserProfile(null);
         setLiveCustomers(null);
         setLiveTeamMembers(null);
+        setLiveStaffInvites([]);
+        setDispatchSchemaPending(false);
         setWorkspaceSynced(false);
         setOwnerCustomerPreview(false);
         autoRoutedUserRef.current = null;
@@ -445,11 +492,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           escalations: EscalationItem[];
           customers?: CustomerSummary[];
           teamMembers?: TeamMember[];
+          staffInvites?: StaffInvite[];
+          dispatchSchemaPending?: boolean;
         };
 
         setCurrentUserProfile(data.profile);
         setLiveCustomers(Array.isArray(data.customers) ? data.customers : []);
         setLiveTeamMembers(Array.isArray(data.teamMembers) ? data.teamMembers : []);
+        setLiveStaffInvites(Array.isArray(data.staffInvites) ? data.staffInvites : []);
+        setDispatchSchemaPending(Boolean(data.dispatchSchemaPending));
         setWorkspaceSynced(true);
         setBackendError(null);
         setState({
@@ -733,11 +784,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const submitServiceRequest: AppContextValue['submitServiceRequest'] = useCallback(
-    async ({ serviceId, speed, complexity = 'Standard', pageCount = 1, addonIds, notes, files, rawFiles }) => {
+    async ({ serviceId, tierId, speed, complexity = 'Standard', pageCount = 1, addonIds, notes, files, rawFiles }) => {
       if (isLiveBackend) {
         const created = (await authFetch('/api/orders', {
           method: 'POST',
-          body: JSON.stringify({ serviceId, speed, complexity, pageCount, addonIds, notes }),
+          body: JSON.stringify({ serviceId, tierId, speed, complexity, pageCount, addonIds, notes }),
         })) as { orderId: string; quoteId: string | null; isAutoQuote: boolean };
 
         if (rawFiles && rawFiles.length > 0) {
@@ -760,9 +811,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // Local preview mode fallback before Clerk/Supabase keys are configured
       const service = state.services.find((s) => s.id === serviceId) ?? state.services[0];
+      const selectedTier =
+        tierId && service.pricingTiers?.length
+          ? service.pricingTiers.find((t) => t.id === tierId) ?? null
+          : null;
       const selectedAddons = service.addons.filter((a) => addonIds.includes(a.id));
       const calc = calculateClientQuoteEstimate({
         service,
+        selectedTier,
         speed,
         complexity,
         pageCount,
@@ -774,12 +830,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const quoteId = `QT-2026-0${195 + state.quotations.length}`;
       const time = nowTimeLabel();
       const isAutoQuote = calc.isInstantQuote;
+      const orderServiceTitle = selectedTier
+        ? `${service.name} — ${selectedTier.name}`
+        : service.name;
+      const effectiveTurnaround = selectedTier?.turnaround || service.turnaround;
 
       const newOrder: OrderItem = {
         id: orderId,
         customerName: currentUserProfile?.fullName || 'Amina Bello',
         serviceId: service.id,
-        serviceTitle: service.name,
+        serviceTitle: orderServiceTitle,
         amount: isAutoQuote ? calc.total : null,
         paidAmount: 0,
         stageIndex: isAutoQuote ? 4 : 2,
@@ -787,9 +847,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         expectedDelivery: isAutoQuote
           ? speed === 'Express'
             ? 'Within 6–12 hours after payment'
-            : `${service.turnaround} after payment`
+            : `${effectiveTurnaround} after payment`
           : 'Pending owner quote',
-        notes: notes.trim() || `Standard request for ${service.name}.`,
+        notes: selectedTier
+          ? `[Selected Package: ${selectedTier.name}]\n${notes.trim() || `Standard request for ${service.name}.`}`
+          : notes.trim() || `Standard request for ${service.name}.`,
         speed,
         pageCount,
         complexityTier: complexity,
@@ -1290,50 +1352,170 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
 
+  const syncThreadMessages: AppContextValue['syncThreadMessages'] = useCallback(
+    async (threadId) => {
+      if (!isLiveBackend || !workspaceSynced || !threadId) return;
+      try {
+        const activeThread = threadsRef.current.find((t) => t.id === threadId);
+        let latestIso: string | undefined;
+        if (activeThread) {
+          for (let i = activeThread.messages.length - 1; i >= 0; i -= 1) {
+            const iso = activeThread.messages[i]?.createdAtIso;
+            if (iso) {
+              latestIso = iso;
+              break;
+            }
+          }
+        }
+        const query = latestIso ? `?after=${encodeURIComponent(latestIso)}` : '';
+        const data = (await authFetch(
+          `/api/threads/${encodeURIComponent(threadId)}/messages${query}`
+        )) as {
+          messages?: ChatMessage[];
+          lastUpdated?: string;
+          assignedTo?: string;
+          assignedToUserId?: string | null;
+        };
+
+        const incoming = Array.isArray(data.messages) ? data.messages : [];
+        if (incoming.length === 0 && !data.assignedTo) return;
+
+        setState((prev) => ({
+          ...prev,
+          threads: prev.threads.map((t) => {
+            if (t.id !== threadId) return t;
+            const existingIds = new Set(t.messages.map((m) => m.id));
+            const uniqueNew = incoming.filter((m) => !existingIds.has(m.id));
+            if (
+              uniqueNew.length === 0 &&
+              (!data.assignedTo || data.assignedTo === t.assignedTo) &&
+              data.assignedToUserId === t.assignedToUserId
+            ) {
+              return t;
+            }
+            return {
+              ...t,
+              assignedTo: data.assignedTo || t.assignedTo,
+              assignedToUserId:
+                data.assignedToUserId !== undefined ? data.assignedToUserId : t.assignedToUserId,
+              lastUpdated: data.lastUpdated || t.lastUpdated,
+              messages: uniqueNew.length > 0 ? [...t.messages, ...uniqueNew] : t.messages,
+            };
+          }),
+        }));
+      } catch {
+        // Silent transient poll errors — next cycle or manual refresh recovers cleanly
+      }
+    },
+    [isLiveBackend, workspaceSynced, authFetch]
+  );
+
   const sendMessage: AppContextValue['sendMessage'] = useCallback(
     async (threadId, text, attachmentName, asAdmin = false) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      const time = nowTimeLabel();
+      const nowIso = new Date().toISOString();
+
       if (isLiveBackend) {
+        const tempId = `temp-${Date.now()}`;
+        const optimisticLabel = asAdmin
+          ? `${currentUserProfile?.fullName || 'OHIS Cyber Space'} · ${
+              currentUserProfile?.role === 'owner' ? 'Owner' : 'Staff'
+            }`
+          : currentUserProfile?.fullName || 'You';
+        const optimisticMsg: ChatMessage = {
+          id: tempId,
+          sender: asAdmin ? 'specialist' : 'customer',
+          senderLabel: optimisticLabel,
+          text: trimmed,
+          timestamp: time,
+          attachmentName,
+        };
+
+        setState((prev) => ({
+          ...prev,
+          threads: prev.threads.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  lastUpdated: time,
+                  unreadCount: 0,
+                  messages: [...t.messages, optimisticMsg],
+                }
+              : t
+          ),
+        }));
+
         try {
-          await authFetch(`/api/threads/${encodeURIComponent(threadId)}/messages`, {
+          const res = (await authFetch(`/api/threads/${encodeURIComponent(threadId)}/messages`, {
             method: 'POST',
-            body: JSON.stringify({ text, attachmentName }),
-          });
-          await refreshWorkspace();
+            body: JSON.stringify({ text: trimmed, attachmentName }),
+          })) as { message?: ChatMessage; lastUpdated?: string };
+
+          if (res.message) {
+            const committed = res.message;
+            setState((prev) => ({
+              ...prev,
+              threads: prev.threads.map((t) => {
+                if (t.id !== threadId) return t;
+                const withoutTemp = t.messages.filter((m) => m.id !== tempId);
+                const alreadyMerged = withoutTemp.some((m) => m.id === committed.id);
+                return {
+                  ...t,
+                  lastUpdated: res.lastUpdated || committed.timestamp || time,
+                  messages: alreadyMerged ? withoutTemp : [...withoutTemp, committed],
+                };
+              }),
+            }));
+          } else {
+            await syncThreadMessages(threadId);
+          }
           return;
         } catch (err) {
+          setState((prev) => ({
+            ...prev,
+            threads: prev.threads.map((t) =>
+              t.id === threadId
+                ? { ...t, messages: t.messages.filter((m) => m.id !== tempId) }
+                : t
+            ),
+          }));
           showToast(err instanceof Error ? err.message : 'Could not send message.', 'warning');
           return;
         }
       }
 
-      const time = nowTimeLabel();
       const targetThread = state.threads.find((t) => t.id === threadId);
-      const userMsg = asAdmin
+      const userMsg: ChatMessage = asAdmin
         ? {
             id: `m-${Date.now()}`,
             sender: 'specialist' as const,
-            senderLabel: 'OHIS Cyber Space Owner',
-            text: text.trim(),
+            senderLabel: `${currentUserProfile?.fullName || 'OHIS Cyber Space Owner'} · Owner`,
+            text: trimmed,
             timestamp: time,
+            createdAtIso: nowIso,
             attachmentName,
           }
         : {
             id: `m-${Date.now()}`,
             sender: 'customer' as const,
             senderLabel: currentUserProfile?.fullName || 'Amina Bello',
-            text: text.trim(),
+            text: trimmed,
             timestamp: time,
+            createdAtIso: nowIso,
             attachmentName,
           };
 
       const shouldAutoReply = !asAdmin && Boolean(targetThread?.isAiThread);
-      const replyMsg = shouldAutoReply
+      const replyMsg: ChatMessage | null = shouldAutoReply
         ? {
             id: `m-${Date.now() + 1}`,
             sender: 'assistant' as const,
             senderLabel: 'OHIS',
-            text: makeAssistantReply(text, state.services),
+            text: makeAssistantReply(trimmed, state.services),
             timestamp: time,
+            createdAtIso: nowIso,
           }
         : null;
 
@@ -1351,7 +1533,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
     },
-    [isLiveBackend, authFetch, refreshWorkspace, showToast, state.services, state.threads, currentUserProfile?.fullName]
+    [
+      isLiveBackend,
+      authFetch,
+      syncThreadMessages,
+      showToast,
+      state.services,
+      state.threads,
+      currentUserProfile?.fullName,
+      currentUserProfile?.role,
+    ]
   );
 
   const escalateToOwner: AppContextValue['escalateToOwner'] = useCallback(
@@ -1799,11 +1990,118 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      setState((prev) => {
+        const target = prev.categories.find((c) => c.id === categoryId);
+        const oldName = target?.name;
+        const newName = updates.name?.trim();
+        return {
+          ...prev,
+          categories: prev.categories.map((c) =>
+            c.id === categoryId ? { ...c, ...updates, name: newName || c.name } : c
+          ),
+          services:
+            oldName && newName && oldName !== newName
+              ? prev.services.map((s) => (s.category === oldName ? { ...s, category: newName } : s))
+              : prev.services,
+        };
+      });
+      showToast('Category updated.', 'success');
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const adminDeleteCategory: AppContextValue['adminDeleteCategory'] = useCallback(
+    async (categoryId, options) => {
+      if (isLiveBackend) {
+        try {
+          const res = (await authFetch(`/api/admin/categories/${encodeURIComponent(categoryId)}`, {
+            method: 'DELETE',
+            body: JSON.stringify(options ?? {}),
+          })) as { ok?: boolean; archived?: boolean; movedCount?: number };
+          await refreshWorkspace();
+          showToast(
+            res.archived
+              ? 'Category hidden from the public storefront.'
+              : res.movedCount && res.movedCount > 0
+              ? `Category removed and ${res.movedCount} service${res.movedCount === 1 ? '' : 's'} moved safely.`
+              : 'Category deleted.',
+            'info'
+          );
+          return { ok: true };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Could not remove category.';
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
+        }
+      }
+
+      const target = state.categories.find((c) => c.id === categoryId);
+      if (!target) return { ok: false, error: 'Category not found.' };
+
+      if (options?.archiveOnly) {
+        setState((prev) => ({
+          ...prev,
+          categories: prev.categories.map((c) =>
+            c.id === categoryId ? { ...c, isActive: false } : c
+          ),
+        }));
+        showToast('Category hidden from the public storefront.', 'info');
+        return { ok: true };
+      }
+
+      const attachedCount = state.services.filter((s) => s.category === target.name).length;
+      if (attachedCount > 0 && !options?.reassignToCategory) {
+        const msg = `Move ${attachedCount} attached service(s) to another category first, or hide this category.`;
+        showToast(msg, 'warning');
+        return { ok: false, error: msg };
+      }
+
       setState((prev) => ({
         ...prev,
-        categories: prev.categories.map((c) => (c.id === categoryId ? { ...c, ...updates } : c)),
+        categories: prev.categories.filter((c) => c.id !== categoryId),
+        services:
+          attachedCount > 0 && options?.reassignToCategory
+            ? prev.services.map((s) =>
+                s.category === target.name ? { ...s, category: options.reassignToCategory! } : s
+              )
+            : prev.services,
       }));
-      showToast('Category updated.', 'success');
+      showToast(
+        attachedCount > 0
+          ? `Category removed and ${attachedCount} service(s) moved to ${options?.reassignToCategory}.`
+          : 'Category deleted.',
+        'info'
+      );
+      return { ok: true };
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast, state.categories, state.services]
+  );
+
+  const adminReorderCategories: AppContextValue['adminReorderCategories'] = useCallback(
+    async (orderedIds) => {
+      // Optimistically update local order immediately for crisp UX
+      setState((prev) => {
+        const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+        const nextCats = [...prev.categories]
+          .map((c) => ({ ...c, sortOrder: orderMap.get(c.id) ?? c.sortOrder ?? 999 }))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+        return { ...prev, categories: nextCats };
+      });
+
+      if (isLiveBackend) {
+        try {
+          await authFetch('/api/admin/categories/reorder', {
+            method: 'PUT',
+            body: JSON.stringify({ orderedIds }),
+          });
+          return true;
+        } catch (err) {
+          await refreshWorkspace(true);
+          showToast(err instanceof Error ? err.message : 'Could not save category order.', 'warning');
+          return false;
+        }
+      }
       return true;
     },
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
@@ -1813,10 +2111,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (service) => {
       if (isLiveBackend) {
         try {
-          await authFetch('/api/admin/services', {
+          const res = (await authFetch('/api/admin/services', {
             method: 'POST',
             body: JSON.stringify(service),
-          });
+          })) as { ok?: boolean; tiersSchemaPending?: boolean };
+          if (res.tiersSchemaPending) setTiersSchemaPending(true);
           await refreshWorkspace();
           showToast(`Added "${service.name}" to the live Service Catalogue.`, 'success');
           return true;
@@ -1845,10 +2144,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (serviceId, updates) => {
       if (isLiveBackend) {
         try {
-          await authFetch(`/api/admin/services/${encodeURIComponent(serviceId)}`, {
+          const res = (await authFetch(`/api/admin/services/${encodeURIComponent(serviceId)}`, {
             method: 'PATCH',
             body: JSON.stringify(updates),
-          });
+          })) as { ok?: boolean; tiersSchemaPending?: boolean };
+          if (res.tiersSchemaPending) setTiersSchemaPending(true);
           await refreshWorkspace();
           showToast('Service updated. New prices apply to future requests.', 'success');
           return true;
@@ -1944,6 +2244,164 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
 
+  const adminBulkImportCatalogue: AppContextValue['adminBulkImportCatalogue'] = useCallback(
+    async (rows, duplicateStrategy) => {
+      if (isLiveBackend) {
+        try {
+          const result = (await authFetch('/api/admin/catalogue/bulk-import', {
+            method: 'POST',
+            body: JSON.stringify({ rows, duplicateStrategy }),
+          })) as BulkImportSummary;
+          if (result.tiersSchemaPending) setTiersSchemaPending(true);
+          await refreshWorkspace();
+          showToast(
+            `Imported ${result.servicesCreated} new & ${result.servicesUpdated} updated service(s) across ${result.categoriesCreated} new category(ies).`,
+            'success'
+          );
+          return result;
+        } catch (err) {
+          const error = err instanceof Error ? err.message : 'Bulk import failed.';
+          showToast(error, 'warning');
+          return {
+            ok: false,
+            categoriesCreated: 0,
+            servicesCreated: 0,
+            servicesUpdated: 0,
+            servicesSkipped: 0,
+            error,
+          };
+        }
+      }
+
+      // Local preview fallback
+      let categoriesCreated = 0;
+      let servicesCreated = 0;
+      let servicesUpdated = 0;
+      let servicesSkipped = 0;
+
+      setState((prev) => {
+        const nextCats = [...prev.categories];
+        const nextServices = [...prev.services];
+
+        for (const row of rows) {
+          const catName = row.category.trim();
+          const srvName = row.name.trim();
+          if (catName.length < 2 || srvName.length < 2 || row.basePrice < 100) continue;
+
+          let canonicalCat = nextCats.find((c) => c.name.toLowerCase() === catName.toLowerCase());
+          if (!canonicalCat) {
+            canonicalCat = {
+              id: `cat-${Date.now()}-${categoriesCreated}`,
+              name: catName,
+              displayTitle: catName,
+              description: `Digital services under ${catName}.`,
+              image: '',
+              imageAlt: `${catName} at OHIS Cyber Space`,
+              iconKey: 'description',
+              sortOrder: nextCats.length,
+              isActive: true,
+            };
+            nextCats.push(canonicalCat);
+            categoriesCreated += 1;
+          }
+
+          const existingIdx = nextServices.findIndex(
+            (s) =>
+              s.category.toLowerCase() === canonicalCat!.name.toLowerCase() &&
+              s.name.toLowerCase() === srvName.toLowerCase()
+          );
+
+          if (existingIdx >= 0) {
+            if (duplicateStrategy === 'skip') {
+              servicesSkipped += 1;
+              continue;
+            }
+            const existing = nextServices[existingIdx];
+            nextServices[existingIdx] = {
+              ...existing,
+              quoteMode: row.quoteMode,
+              basePrice: Math.round(row.basePrice),
+              perPagePrice: row.perPagePrice ?? existing.perPagePrice ?? 0,
+              expressFee: row.expressFee ?? existing.expressFee ?? 0,
+              turnaround: row.turnaround || existing.turnaround,
+              shortSubtitle: row.shortSubtitle || existing.shortSubtitle,
+              description: row.description || existing.description,
+              pricingTiers: row.pricingTiers?.length ? row.pricingTiers : existing.pricingTiers,
+              addons: row.addons?.length
+                ? row.addons.map((a, i) => ({ id: `addon-imp-${Date.now()}-${i}`, ...a }))
+                : existing.addons,
+              isActive: true,
+            };
+            servicesUpdated += 1;
+          } else {
+            const newId = `srv-imp-${Date.now()}-${servicesCreated}`;
+            nextServices.unshift({
+              id: newId,
+              slug: `${srvName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${servicesCreated}`,
+              name: srvName,
+              shortSubtitle: row.shortSubtitle || `${canonicalCat.name} service`,
+              category: canonicalCat.name,
+              quoteMode: row.quoteMode,
+              turnaround: row.turnaround || '24h Turnaround',
+              turnaroundHours: 24,
+              basePrice: Math.round(row.basePrice),
+              expressFee: row.expressFee ?? 0,
+              expressLabel: 'Express Priority Delivery',
+              perPagePrice: row.perPagePrice ?? 0,
+              complexSurcharge: 2000,
+              approvalRequired: row.quoteMode !== 'Automatic',
+              allowDeposit: row.basePrice >= 10000,
+              depositPercent: 50,
+              includedRevisions: 2,
+              revisionPolicy:
+                'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
+              pricingTiers: row.pricingTiers ?? [],
+              description:
+                row.description ||
+                `Fast, professionally handled ${srvName.toLowerCase()} delivered directly in your OHIS Cyber Space portal.`,
+              included: [
+                {
+                  title: 'Verified Quality Check',
+                  detail: 'Reviewed by our OHIS Cyber Space specialist before delivery.',
+                },
+                {
+                  title: 'Private Portal Delivery',
+                  detail: 'Download completed files securely from your order page.',
+                },
+              ],
+              requiredDocs: ['Brief description and any supporting reference files'],
+              addons: (row.addons ?? []).map((a, i) => ({
+                id: `addon-imp-${Date.now()}-${i}`,
+                label: a.label,
+                price: a.price,
+              })),
+              popularity: 80,
+              featured: false,
+              iconKey: 'description',
+              isActive: true,
+            });
+            servicesCreated += 1;
+          }
+        }
+
+        return { ...prev, categories: nextCats, services: nextServices };
+      });
+
+      showToast(
+        `Imported ${servicesCreated} new & ${servicesUpdated} updated service(s).`,
+        'success'
+      );
+      return {
+        ok: true,
+        categoriesCreated,
+        servicesCreated,
+        servicesUpdated,
+        servicesSkipped,
+      };
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
   const adminResolveEscalation: AppContextValue['adminResolveEscalation'] = useCallback(
     async (escId) => {
       if (isLiveBackend) {
@@ -1971,6 +2429,136 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
 
+  const adminAssignOrder: AppContextValue['adminAssignOrder'] = useCallback(
+    async (orderId, assigneeUserId) => {
+      if (isLiveBackend) {
+        try {
+          const res = (await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/assign`, {
+            method: 'PATCH',
+            body: JSON.stringify({ assigneeUserId }),
+          })) as { assignedToName?: string | null };
+          await refreshWorkspace(true);
+          showToast(
+            res.assignedToName
+              ? `Assigned ${orderId} to ${res.assignedToName}.`
+              : `${orderId} returned to the Unassigned Queue.`,
+            'success'
+          );
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not assign order.', 'warning');
+          return false;
+        }
+      }
+
+      const assignee = assigneeUserId
+        ? (liveTeamMembers ?? []).find((m) => m.clerkUserId === assigneeUserId) ||
+          (assigneeUserId === 'preview-owner-1'
+            ? { fullName: currentUserProfile?.fullName || 'OHIS Cyber Space Owner', role: 'owner' }
+            : assigneeUserId === 'preview-owner-2'
+            ? { fullName: 'OHIS Cyber Space Co-Owner', role: 'owner' }
+            : assigneeUserId === 'preview-staff-1'
+            ? { fullName: 'Chidi Okafor', role: 'staff' }
+            : null)
+        : null;
+      const time = nowTimeLabel();
+      const assigneeName = assignee ? assignee.fullName : null;
+
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                assignedToUserId: assigneeUserId,
+                assignedToName: assigneeName,
+                assignedAt: assigneeUserId ? new Date().toISOString() : undefined,
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: o.stageIndex,
+                    title: assigneeName ? 'Order Assigned' : 'Order Unassigned',
+                    detail: assigneeName
+                      ? `Assigned to ${assigneeName} by Owner.`
+                      : 'Returned to the Unassigned Queue.',
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+        threads: prev.threads.map((t) =>
+          t.orderId === orderId
+            ? {
+                ...t,
+                assignedToUserId: assigneeUserId,
+                assignedTo: assigneeName || 'Unassigned Queue',
+              }
+            : t
+        ),
+      }));
+      showToast(
+        assigneeName
+          ? `Assigned ${orderId} to ${assigneeName}.`
+          : `${orderId} returned to the Unassigned Queue.`,
+        'success'
+      );
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast, liveTeamMembers, currentUserProfile?.fullName]
+  );
+
+  const adminClaimOrder: AppContextValue['adminClaimOrder'] = useCallback(
+    async (orderId) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/claim`, {
+            method: 'POST',
+          });
+          await refreshWorkspace(true);
+          showToast(`You claimed ${orderId}. It is now in your assigned queue.`, 'success');
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not claim order.', 'warning');
+          await refreshWorkspace(true);
+          return false;
+        }
+      }
+
+      const myId = currentUserProfile?.clerkUserId || 'preview-owner-1';
+      const myName = currentUserProfile?.fullName || 'OHIS Cyber Space Owner';
+      const time = nowTimeLabel();
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                assignedToUserId: myId,
+                assignedToName: myName,
+                assignedAt: new Date().toISOString(),
+                timeline: [
+                  ...o.timeline,
+                  {
+                    stage: o.stageIndex,
+                    title: 'Order Claimed',
+                    detail: `${myName} claimed this request from the Unassigned Queue.`,
+                    timestamp: `Today, ${time}`,
+                  },
+                ],
+              }
+            : o
+        ),
+        threads: prev.threads.map((t) =>
+          t.orderId === orderId ? { ...t, assignedToUserId: myId, assignedTo: myName } : t
+        ),
+      }));
+      showToast(`You claimed ${orderId}.`, 'success');
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast, currentUserProfile]
+  );
+
   const adminUpdateMemberRole: AppContextValue['adminUpdateMemberRole'] = useCallback(
     async (clerkUserId, role) => {
       if (isLiveBackend) {
@@ -1989,6 +2577,99 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       showToast('Team role updates persist once Clerk & Supabase keys are connected.', 'info');
       return false;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const adminUpdateMemberSpecialties: AppContextValue['adminUpdateMemberSpecialties'] = useCallback(
+    async (clerkUserId, specialties) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/team/${encodeURIComponent(clerkUserId)}/specialties`, {
+            method: 'PATCH',
+            body: JSON.stringify({ specialties }),
+          });
+          await refreshWorkspace(true);
+          showToast('Updated team member specialties.', 'success');
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not update specialties.', 'warning');
+          return false;
+        }
+      }
+      setLocalTeamSpecialties((prev) => ({ ...prev, [clerkUserId]: specialties }));
+      showToast('Updated team member specialties.', 'success');
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const adminInviteStaff: AppContextValue['adminInviteStaff'] = useCallback(
+    async (payload) => {
+      const email = payload.email.trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        showToast('Please enter a valid email address.', 'warning');
+        return { ok: false, error: 'Invalid email address.' };
+      }
+      if (isLiveBackend) {
+        try {
+          const res = (await authFetch('/api/admin/team/invite', {
+            method: 'POST',
+            body: JSON.stringify({
+              email,
+              fullName: payload.fullName?.trim() || undefined,
+              role: payload.role || 'staff',
+              specialties: payload.specialties,
+            }),
+          })) as { ok: boolean; status?: 'upgraded' | 'invited' };
+          await refreshWorkspace(true);
+          showToast(
+            res.status === 'upgraded'
+              ? `${email} already has an account — upgraded immediately to ${payload.role || 'staff'}!`
+              : `Staff invite saved for ${email}. They will auto-activate on sign-in.`,
+            'success'
+          );
+          return { ok: true, status: res.status };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Could not save staff invite.';
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
+        }
+      }
+
+      const newInvite: StaffInvite = {
+        id: `inv-${Date.now()}`,
+        email,
+        fullName: payload.fullName?.trim() || '',
+        role: payload.role || 'staff',
+        specialties: payload.specialties,
+        createdAt: 'Just now',
+      };
+      setLiveStaffInvites((prev) => [newInvite, ...prev.filter((i) => i.email !== email)]);
+      showToast(`Staff invite saved for ${email}.`, 'success');
+      return { ok: true, status: 'invited' };
+    },
+    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+  );
+
+  const adminRevokeStaffInvite: AppContextValue['adminRevokeStaffInvite'] = useCallback(
+    async (inviteId) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/team/invites/${encodeURIComponent(inviteId)}`, {
+            method: 'DELETE',
+          });
+          await refreshWorkspace(true);
+          showToast('Pending staff invite revoked.', 'info');
+          return true;
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not revoke invite.', 'warning');
+          return false;
+        }
+      }
+      setLiveStaffInvites((prev) => prev.filter((i) => i.id !== inviteId));
+      showToast('Pending staff invite revoked.', 'info');
+      return true;
     },
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
@@ -2182,6 +2863,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         fullName: currentUserProfile?.fullName || 'OHIS Cyber Space Owner',
         email: currentUserProfile?.email || 'mularn622@gmail.com',
         role: 'owner',
+        specialties: localTeamSpecialties['preview-owner-1'] ?? ['All Services'],
         isProtectedOwner: true,
         joinedAt: 'Primary Owner',
       },
@@ -2190,11 +2872,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         fullName: 'OHIS Cyber Space Co-Owner',
         email: 'ohisemmy14@gmail.com',
         role: 'owner',
+        specialties: localTeamSpecialties['preview-owner-2'] ?? ['All Services'],
         isProtectedOwner: true,
         joinedAt: 'Primary Owner',
       },
+      {
+        clerkUserId: 'preview-staff-1',
+        fullName: 'Chidi Okafor',
+        email: 'chidi.staff@ohiscyberspace.com',
+        role: 'staff',
+        specialties: localTeamSpecialties['preview-staff-1'] ?? [
+          'Education & Exams',
+          'Online Registrations',
+        ],
+        isProtectedOwner: false,
+        joinedAt: 'Staff Specialist',
+      },
     ];
-  }, [liveTeamMembers, currentUserProfile]);
+  }, [liveTeamMembers, currentUserProfile, localTeamSpecialties]);
 
   const unreadMessagesCount = useMemo(
     () =>
@@ -2233,6 +2928,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     escalations: effectiveEscalations,
     customers,
     teamMembers,
+    staffInvites: liveStaffInvites,
     route,
     selectedServiceId,
     selectedOrderId,
@@ -2248,6 +2944,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     workspaceSynced,
     currentUserProfile,
     isAdminUser,
+    isOwnerUser,
+    tiersSchemaPending,
+    dismissTiersSchemaNotice,
+    dispatchSchemaPending,
+    dismissDispatchSchemaNotice,
     ownerCustomerPreview,
     supportContactContext,
     requestHandoff,
@@ -2279,6 +2980,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     requestOrderRevision,
     respondOrderInfo,
     sendMessage,
+    syncThreadMessages,
     escalateToOwner,
     adminIssueQuote,
     adminApproveOrder,
@@ -2286,18 +2988,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminRequestMoreInfo,
     adminAdvanceStage,
     adminSetOrderStage,
+    adminAssignOrder,
+    adminClaimOrder,
     adminSendReminder,
     adminCreateCategory,
     adminUpdateCategory,
+    adminDeleteCategory,
+    adminReorderCategories,
     adminAddService,
     adminUpdateService,
     adminToggleServiceActive,
     adminDeleteService,
     adminUpdateServicePrice,
+    adminBulkImportCatalogue,
     adminResolveEscalation,
     adminMarkEscalationRead,
     adminMarkAllNotificationsRead,
     adminUpdateMemberRole,
+    adminUpdateMemberSpecialties,
+    adminInviteStaff,
+    adminRevokeStaffInvite,
     adminUploadBrandLogo,
     adminRemoveBrandLogo,
     resetDemoData,

@@ -49,6 +49,16 @@ export interface ServiceAddon {
   price: number;
 }
 
+export interface ServicePricingTier {
+  id: string;
+  name: string;
+  price: number;
+  turnaround?: string;
+  summary?: string;
+  features: string[];
+  isPopular?: boolean;
+}
+
 export interface ServiceItem {
   id: string;
   slug: string;
@@ -68,6 +78,7 @@ export interface ServiceItem {
   depositPercent?: number;
   includedRevisions?: number;
   revisionPolicy?: string;
+  pricingTiers?: ServicePricingTier[];
   description: string;
   included: { title: string; detail: string }[];
   requiredDocs: string[];
@@ -76,6 +87,30 @@ export interface ServiceItem {
   featured?: boolean;
   isActive?: boolean;
   iconKey: ServiceIconKey;
+}
+
+export interface BulkImportServiceRow {
+  category: string;
+  name: string;
+  shortSubtitle?: string;
+  quoteMode: QuoteMode;
+  basePrice: number;
+  perPagePrice?: number;
+  expressFee?: number;
+  turnaround?: string;
+  description?: string;
+  pricingTiers?: ServicePricingTier[];
+  addons?: { label: string; price: number }[];
+}
+
+export interface BulkImportSummary {
+  ok: boolean;
+  categoriesCreated: number;
+  servicesCreated: number;
+  servicesUpdated: number;
+  servicesSkipped: number;
+  tiersSchemaPending?: boolean;
+  error?: string;
 }
 
 export const ORDER_STAGES = [
@@ -136,6 +171,9 @@ export interface OrderItem {
   addonsSelected: string[];
   files: OrderFile[];
   timeline: OrderTimelineEvent[];
+  assignedToUserId?: string | null;
+  assignedToName?: string | null;
+  assignedAt?: string;
   createdAt: string;
 }
 
@@ -178,6 +216,7 @@ export interface ChatMessage {
   senderLabel: string;
   text: string;
   timestamp: string;
+  createdAtIso?: string;
   attachmentName?: string;
 }
 
@@ -189,6 +228,7 @@ export interface MessageThread {
   title: string;
   subtitle: string;
   assignedTo: string;
+  assignedToUserId?: string | null;
   unreadCount: number;
   lastUpdated: string;
   isAiThread?: boolean;
@@ -220,6 +260,7 @@ export interface SupportContactContext {
 export interface RequestHandoffContext {
   mode?: 'browse' | 'describe';
   serviceId?: string;
+  tierId?: string;
   descriptionPrompt?: string;
   notes?: string;
   speed?: 'Standard' | 'Express';
@@ -238,6 +279,7 @@ export interface UserProfile {
   fullName: string;
   avatarUrl: string | null;
   role: UserRole;
+  specialties?: string[];
 }
 
 export interface CustomerSummary {
@@ -256,6 +298,16 @@ export interface TeamMember {
   fullName: string;
   email: string;
   role: UserRole;
+  specialties: string[];
   isProtectedOwner: boolean;
   joinedAt: string;
+}
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  fullName: string;
+  role: 'staff' | 'owner';
+  specialties: string[];
+  createdAt: string;
 }

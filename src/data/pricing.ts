@@ -1,4 +1,9 @@
-import type { ProposalQuotationMode, ServiceAddon, ServiceItem } from './types';
+import type {
+  ProposalQuotationMode,
+  ServiceAddon,
+  ServiceItem,
+  ServicePricingTier,
+} from './types';
 
 export interface ClientQuoteEstimate {
   proposalMode: ProposalQuotationMode;
@@ -65,18 +70,28 @@ export function getServiceDefaults(service: ServiceItem) {
 
 export function calculateClientQuoteEstimate(params: {
   service: ServiceItem;
+  selectedTier?: ServicePricingTier | null;
   speed: 'Standard' | 'Express';
   complexity: 'Standard' | 'Complex';
   pageCount: number;
   selectedAddons: ServiceAddon[];
 }): ClientQuoteEstimate {
-  const { service, speed, complexity, selectedAddons } = params;
+  const { service, selectedTier, speed, complexity, selectedAddons } = params;
   const safePages = Math.max(1, Math.min(500, Math.round(Number(params.pageCount) || 1)));
   const defaults = getServiceDefaults(service);
   const proposalMode = resolveServiceProposalMode(service, complexity, safePages);
 
+  const effectiveBasePrice =
+    selectedTier && Number.isFinite(selectedTier.price) && selectedTier.price >= 100
+      ? Math.round(selectedTier.price)
+      : Math.round(service.basePrice);
+  const baseLineLabel =
+    selectedTier && selectedTier.name
+      ? `${service.name} (${selectedTier.name} Package)`
+      : service.name;
+
   const lineItems: { label: string; amount: number }[] = [
-    { label: service.name, amount: Math.round(service.basePrice) },
+    { label: baseLineLabel, amount: effectiveBasePrice },
   ];
 
   if (defaults.perPagePrice > 0 && safePages > 1) {

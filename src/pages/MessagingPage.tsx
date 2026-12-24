@@ -1,7 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Paperclip, Phone, Send, UserPlus } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Headset, Paperclip, RefreshCw, Send, UserPlus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { buildWhatsAppSupportUrl } from '../data/pricing';
 import { PortalLayout } from '../components/PortalLayout';
 
 export function MessagingPage() {
@@ -13,16 +12,20 @@ export function MessagingPage() {
     navigate,
     openContactSupport,
     sendMessage,
+    syncThreadMessages,
     uploadOrderFile,
     escalateToOwner,
     showToast,
   } = useApp();
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
   const [mobileShowList, setMobileShowList] = useState<boolean>(!selectedThreadId);
   const [attachmentName, setAttachmentName] = useState<string | undefined>(undefined);
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const attachRef = useRef<HTMLInputElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const threads = useMemo(
     () =>
@@ -49,33 +52,81 @@ export function MessagingPage() {
 
   const activeThread =
     threads.find((t) => t.id === selectedThreadId) ?? filteredThreads[0] ?? threads[0];
+  const activeThreadId = activeThread?.id ?? '';
+  const activeMessagesCount = activeThread?.messages.length ?? 0;
+
+  // Visibility-aware live 5-second delta sync + instant refresh on window focus
+  useEffect(() => {
+    if (!isLiveBackend || !activeThreadId) return;
+    void syncThreadMessages(activeThreadId);
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncThreadMessages(activeThreadId);
+      }
+    }, 5_000);
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        void syncThreadMessages(activeThreadId);
+      }
+    };
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [isLiveBackend, activeThreadId, syncThreadMessages]);
+
+  // Auto-scroll smoothly when active thread or message count updates
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [activeThreadId, activeMessagesCount]);
+
+  const handleManualSync = async () => {
+    if (!activeThreadId || !isLiveBackend) return;
+    setSyncingNow(true);
+    try {
+      await syncThreadMessages(activeThreadId);
+    } finally {
+      setSyncingNow(false);
+    }
+  };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeThread || (!draft.trim() && !attachmentName)) return;
-    if (activeThread.orderId && attachmentFile && attachmentName) {
-      const sizeKb = Math.max(1, Math.round(attachmentFile.size / 1024));
-      await uploadOrderFile(
-        activeThread.orderId,
-        {
-          id: `file-msg-${Date.now()}`,
-          name: attachmentName,
-          sizeLabel: sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`,
-          uploadedBy: 'customer',
-          kind: 'input',
-          uploadedAt: 'Just now',
-        },
-        attachmentFile
+    if (!activeThread || sending || (!draft.trim() && !attachmentName)) return;
+    setSending(true);
+    try {
+      if (activeThread.orderId && attachmentFile && attachmentName) {
+        const sizeKb = Math.max(1, Math.round(attachmentFile.size / 1024));
+        await uploadOrderFile(
+          activeThread.orderId,
+          {
+            id: `file-msg-${Date.now()}`,
+            name: attachmentName,
+            sizeLabel: sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`,
+            uploadedBy: 'customer',
+            kind: 'input',
+            uploadedAt: 'Just now',
+          },
+          attachmentFile
+        );
+      }
+      await sendMessage(
+        activeThread.id,
+        draft.trim() || `Attached file: ${attachmentName}`,
+        attachmentName
       );
+      setDraft('');
+      setAttachmentName(undefined);
+      setAttachmentFile(null);
+    } finally {
+      setSending(false);
     }
-    await sendMessage(
-      activeThread.id,
-      draft.trim() || `Attached file: ${attachmentName}`,
-      attachmentName
-    );
-    setDraft('');
-    setAttachmentName(undefined);
-    setAttachmentFile(null);
   };
 
   return (
@@ -133,18 +184,21 @@ export function MessagingPage() {
             })}
           </div>
           <div className="p-3.5 border-t border-outline-variant bg-surface-container-low flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-on-surface-variant">Need urgent help?</span>
-            <a
-              href={buildWhatsAppSupportUrl(
-                'Hello OHIS Cyber Space, I need assistance regarding my order or enquiry.'
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+            <span className="text-on-surface-variant">Need direct human support?</span>
+            <button
+              type="button"
+              onClick={() =>
+                openContactSupport({
+                  topic: activeThread?.orderId
+                    ? `Order ${activeThread.orderId} Support`
+                    : 'Customer Portal Support',
+                })
+              }
+              className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline whitespace-nowrap"
             >
-              <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>WhatsApp 0911 338 0413</span>
-            </a>
+              <Headset className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Message Support Desk</span>
+            </button>
           </div>
         </div>
 
@@ -171,10 +225,28 @@ export function MessagingPage() {
                       ? `Order ${activeThread.orderId} · ${activeThread.title}`
                       : activeThread.title}
                   </h2>
-                  <p className="text-xs text-on-surface-variant truncate">{activeThread.subtitle}</p>
+                  <p className="text-xs text-on-surface-variant truncate">
+                    {activeThread.assignedTo
+                      ? `Handled by ${activeThread.assignedTo}`
+                      : activeThread.subtitle}
+                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isLiveBackend && (
+                  <button
+                    type="button"
+                    aria-label="Check for new messages"
+                    onClick={() => void handleManualSync()}
+                    disabled={syncingNow}
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-[10px] border border-outline-variant text-on-surface-variant hover:text-primary hover:border-brand-sky disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
                 {activeThread.isAiThread && (
                   <button
                     type="button"
@@ -220,7 +292,7 @@ export function MessagingPage() {
                         {msg.senderLabel}
                       </span>
                     )}
-                    <p className="text-sm leading-relaxed">{msg.text}</p>
+                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.text}</p>
                     {msg.attachmentName && (
                       <span
                         className={`text-xs font-mono ${
@@ -240,52 +312,75 @@ export function MessagingPage() {
                   </div>
                 );
               })}
+              <div ref={messagesEndRef} />
             </div>
 
             <form
               onSubmit={handleSend}
-              className="p-3 sm:p-4 border-t border-outline-variant bg-surface flex items-center gap-2 sm:gap-3"
+              className="p-3 sm:p-4 border-t border-outline-variant bg-surface flex flex-col gap-2"
             >
-              <input
-                ref={attachRef}
-                type="file"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    setAttachmentName(file.name);
-                    setAttachmentFile(file);
-                    showToast(`Attached ${file.name}.`, 'info');
+              {attachmentName && (
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs">
+                  <span className="font-mono text-on-surface truncate">
+                    Attached: {attachmentName}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Remove attachment"
+                    onClick={() => {
+                      setAttachmentName(undefined);
+                      setAttachmentFile(null);
+                    }}
+                    className="text-on-surface-variant hover:text-on-surface shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <div className="flex items-center gap-2 sm:gap-3">
+                <input
+                  ref={attachRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setAttachmentName(file.name);
+                      setAttachmentFile(file);
+                      showToast(`Attached ${file.name}.`, 'info');
+                    }
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Attach file"
+                  onClick={() => attachRef.current?.click()}
+                  className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] border border-outline-variant text-on-surface-variant hover:text-primary shrink-0"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </button>
+                <input
+                  type="text"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  disabled={sending}
+                  placeholder={
+                    attachmentName
+                      ? `Add a note for ${attachmentName}...`
+                      : 'Write a message to OHIS Cyber Space...'
                   }
-                  e.target.value = '';
-                }}
-              />
-              <button
-                type="button"
-                aria-label="Attach file"
-                onClick={() => attachRef.current?.click()}
-                className="inline-flex items-center justify-center w-10 h-10 rounded-[10px] border border-outline-variant text-on-surface-variant hover:text-primary shrink-0"
-              >
-                <Paperclip className="w-4 h-4" />
-              </button>
-              <input
-                type="text"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={
-                  attachmentName
-                    ? `Attached ${attachmentName} — add a note...`
-                    : 'Write a message about this order...'
-                }
-                className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
-              >
-                <span className="hidden sm:inline">Send</span>
-                <Send className="w-4 h-4" aria-hidden="true" />
-              </button>
+                  className="flex-1 min-w-0 px-3.5 sm:px-4 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30 disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={sending || (!draft.trim() && !attachmentName)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-90 disabled:opacity-50 transition-opacity"
+                >
+                  <span className="hidden sm:inline">{sending ? 'Sending...' : 'Send'}</span>
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </form>
           </div>
         ) : (
@@ -297,7 +392,7 @@ export function MessagingPage() {
             </p>
             <p className="text-xs text-on-surface-variant max-w-sm">
               Order message threads appear automatically when you submit a request, or you can reach
-              our human specialists directly anytime.
+              our human specialists directly anytime inside your portal.
             </p>
             <button
               type="button"

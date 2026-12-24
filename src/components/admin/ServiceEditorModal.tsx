@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Layers, Plus, Star, Trash2, X } from 'lucide-react';
 import type {
   QuoteMode,
   ServiceAddon,
   ServiceCategoryItem,
   ServiceIconKey,
   ServiceItem,
+  ServicePricingTier,
 } from '../../data/types';
 import { ServiceIcon } from '../ServiceIcon';
 
@@ -42,6 +43,7 @@ export interface ServiceFormPayload {
   included: { title: string; detail: string }[];
   requiredDocs: string[];
   addons: ServiceAddon[];
+  pricingTiers: ServicePricingTier[];
   iconKey: ServiceIconKey;
   featured: boolean;
 }
@@ -49,6 +51,7 @@ export interface ServiceFormPayload {
 interface ServiceEditorModalProps {
   initialService: ServiceItem | null;
   categories: ServiceCategoryItem[];
+  defaultCategory?: string;
   onClose: () => void;
   onSave: (payload: ServiceFormPayload) => Promise<boolean>;
   onOpenNewCategory: () => void;
@@ -57,6 +60,7 @@ interface ServiceEditorModalProps {
 export function ServiceEditorModal({
   initialService,
   categories,
+  defaultCategory,
   onClose,
   onSave,
   onOpenNewCategory,
@@ -65,7 +69,10 @@ export function ServiceEditorModal({
   const [name, setName] = useState(initialService?.name ?? '');
   const [shortSubtitle, setShortSubtitle] = useState(initialService?.shortSubtitle ?? '');
   const [category, setCategory] = useState(
-    initialService?.category ?? categories[0]?.name ?? 'Typing & Documents'
+    initialService?.category ??
+      (defaultCategory && defaultCategory !== 'All Categories' ? defaultCategory : undefined) ??
+      categories[0]?.name ??
+      'Typing & Documents'
   );
   const [quoteMode, setQuoteMode] = useState<QuoteMode>(
     initialService?.quoteMode ?? 'Automatic'
@@ -134,8 +141,102 @@ export function ServiceEditorModal({
     initialService?.addons ? [...initialService.addons] : []
   );
 
+  const [pricingTiers, setPricingTiers] = useState<ServicePricingTier[]>(
+    initialService?.pricingTiers
+      ? initialService.pricingTiers.map((t) => ({
+          ...t,
+          features: [...(t.features ?? [])],
+        }))
+      : []
+  );
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const addTierRow = () => {
+    if (pricingTiers.length >= 8) return;
+    const baseNum = Math.max(500, Number(basePrice.replace(/[^0-9]/g, '')) || 5000);
+    const defaultLabels = ['Basic', 'Standard', 'Pro', 'Enterprise'];
+    const suggestedName =
+      defaultLabels[pricingTiers.length] ?? `Package ${pricingTiers.length + 1}`;
+    const multiplier = pricingTiers.length === 0 ? 1 : 1 + pricingTiers.length * 0.5;
+    const suggestedPrice = Math.max(100, Math.round((baseNum * multiplier) / 500) * 500);
+    setPricingTiers((prev) => [
+      ...prev,
+      {
+        id: `tier-new-${Date.now()}-${prev.length}`,
+        name: suggestedName,
+        price: suggestedPrice,
+        turnaround: turnaround.trim() || '24h Turnaround',
+        summary: '',
+        features: [],
+        isPopular: prev.length === 1,
+      },
+    ]);
+  };
+
+  const loadStarterTiers = () => {
+    const baseNum = Math.max(500, Number(basePrice.replace(/[^0-9]/g, '')) || 5000);
+    const roundTo500 = (n: number) => Math.max(100, Math.round(n / 500) * 500);
+    const now = Date.now();
+    setPricingTiers([
+      {
+        id: `tier-basic-${now}`,
+        name: 'Basic',
+        price: roundTo500(baseNum),
+        turnaround: turnaround.trim() || '24–48h Turnaround',
+        summary: 'Essential scope for straightforward requests.',
+        features: ['Core service delivery', 'Portal file delivery'],
+        isPopular: false,
+      },
+      {
+        id: `tier-standard-${now}`,
+        name: 'Standard',
+        price: roundTo500(baseNum * 1.6),
+        turnaround: turnaround.trim() || '24h Turnaround',
+        summary: 'Most popular balance of polish and turnaround.',
+        features: ['Full formatting & QA review', '2 rounds of revisions', 'Editable + PDF files'],
+        isPopular: true,
+      },
+      {
+        id: `tier-pro-${now}`,
+        name: 'Pro',
+        price: roundTo500(baseNum * 2.5),
+        turnaround: 'Priority Turnaround',
+        summary: 'Comprehensive priority delivery for high-stakes briefs.',
+        features: [
+          'Priority specialist handling',
+          'Extended revisions included',
+          'Full editable source & ready-to-submit pack',
+        ],
+        isPopular: false,
+      },
+    ]);
+  };
+
+  const updateTier = (idx: number, patch: Partial<ServicePricingTier>) => {
+    setPricingTiers((prev) =>
+      prev.map((tier, i) => (i === idx ? { ...tier, ...patch } : tier))
+    );
+  };
+
+  const togglePopularTier = (idx: number) => {
+    setPricingTiers((prev) =>
+      prev.map((tier, i) => ({
+        ...tier,
+        isPopular: i === idx ? !tier.isPopular : false,
+      }))
+    );
+  };
+
+  const removeTier = (idx: number) => {
+    setPricingTiers((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const lowestTierPrice = pricingTiers.reduce<number | null>(
+    (min, t) => (t.price >= 100 && (min === null || t.price < min) ? t.price : min),
+    null
+  );
 
   const addAddonRow = () => {
     setAddons((prev) => [
@@ -207,6 +308,18 @@ export function ServiceEditorModal({
       const cleanedAddons = addons
         .map((a) => ({ ...a, label: a.label.trim() }))
         .filter((a) => a.label.length > 0);
+      const cleanedTiers = pricingTiers
+        .slice(0, 8)
+        .map((t, idx) => ({
+          id: t.id || `tier-${idx + 1}`,
+          name: t.name.trim(),
+          price: Math.max(0, Math.round(Number(t.price) || 0)),
+          turnaround: t.turnaround?.trim() || undefined,
+          summary: t.summary?.trim() || undefined,
+          features: (t.features ?? []).map((f) => f.trim()).filter(Boolean).slice(0, 8),
+          isPopular: Boolean(t.isPopular),
+        }))
+        .filter((t) => t.name.length > 0 && t.price >= 100);
       const cleanedIncluded = included
         .map((item) => ({ title: item.title.trim(), detail: item.detail.trim() }))
         .filter((item) => item.title.length > 0);
@@ -243,6 +356,7 @@ export function ServiceEditorModal({
             ? cleanedDocs
             : ['Brief description and any supporting reference files'],
         addons: cleanedAddons,
+        pricingTiers: cleanedTiers,
         iconKey,
         featured,
       });
@@ -418,6 +532,180 @@ export function ServiceEditorModal({
                 />
               </label>
             </div>
+          </div>
+
+          {/* Section 2A: Optional Multi-Tier Packages (Basic / Standard / Pro) */}
+          <div className="pt-4 border-t border-slate-200 space-y-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#00668A]" aria-hidden="true" />
+                  <span>Pricing Packages / Tiers (Optional)</span>
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Offer Basic / Standard / Pro tiers, or leave empty to charge a single base price.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {pricingTiers.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={loadStarterTiers}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-200 bg-[#F0F9FF] text-xs font-semibold text-[#00668A] hover:border-[#00668A]"
+                  >
+                    <span>Load Basic / Standard / Pro</span>
+                  </button>
+                )}
+                {pricingTiers.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={addTierRow}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A]"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Add Package</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {pricingTiers.length === 0 ? (
+              <p className="text-xs text-slate-500 italic">
+                Single-rate pricing active ({`₦${(Number(basePrice) || 0).toLocaleString('en-NG')}`}). Add packages if customers should pick between tiers.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {lowestTierPrice !== null &&
+                  lowestTierPrice !== Number(basePrice.replace(/[^0-9]/g, '')) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#F0F9FF] border border-sky-200 text-xs text-[#0B192C]">
+                      <span>
+                        Lowest package is{' '}
+                        <strong className="font-mono tabular-nums">
+                          ₦{lowestTierPrice.toLocaleString('en-NG')}
+                        </strong>{' '}
+                        (base starting price is currently ₦
+                        {(Number(basePrice.replace(/[^0-9]/g, '')) || 0).toLocaleString('en-NG')}).
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setBasePrice(String(lowestTierPrice))}
+                        className="font-semibold text-[#00668A] hover:underline shrink-0"
+                      >
+                        Sync Base Price
+                      </button>
+                    </div>
+                  )}
+
+                {pricingTiers.map((tier, idx) => (
+                  <div
+                    key={tier.id}
+                    className={`rounded-xl border p-3.5 space-y-3 ${
+                      tier.isPopular
+                        ? 'border-[#00668A] bg-[#F0F9FF]/60'
+                        : 'border-slate-200 bg-[#F8FBFE]'
+                    }`}
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <label className="sm:col-span-4 flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          Package Name *
+                        </span>
+                        <input
+                          type="text"
+                          value={tier.name}
+                          onChange={(e) => updateTier(idx, { name: e.target.value })}
+                          placeholder="e.g. Standard"
+                          className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </label>
+                      <label className="sm:col-span-3 flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-slate-600">Price (₦) *</span>
+                        <input
+                          type="number"
+                          min={100}
+                          step={100}
+                          value={tier.price}
+                          onChange={(e) =>
+                            updateTier(idx, {
+                              price: Math.max(0, Number(e.target.value.replace(/[^0-9]/g, '')) || 0),
+                            })
+                          }
+                          className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-xs tabular-nums text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </label>
+                      <label className="sm:col-span-3 flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-slate-600">Turnaround</span>
+                        <input
+                          type="text"
+                          value={tier.turnaround ?? ''}
+                          onChange={(e) => updateTier(idx, { turnaround: e.target.value })}
+                          placeholder="24h"
+                          className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </label>
+                      <div className="sm:col-span-2 flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => togglePopularTier(idx)}
+                          title={
+                            tier.isPopular ? 'Remove Recommended highlight' : 'Mark as Recommended'
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-2 rounded-lg border text-[11px] font-semibold transition-colors ${
+                            tier.isPopular
+                              ? 'bg-[#00668A] border-[#00668A] text-white'
+                              : 'bg-white border-slate-200 text-slate-500 hover:border-[#00668A] hover:text-[#00668A]'
+                          }`}
+                        >
+                          <Star className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${tier.name || 'package'}`}
+                          onClick={() => removeTier(idx)}
+                          className="p-2 rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-red-600 hover:border-red-200 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          Short Summary
+                        </span>
+                        <input
+                          type="text"
+                          value={tier.summary ?? ''}
+                          onChange={(e) => updateTier(idx, { summary: e.target.value })}
+                          placeholder="Who this package is best for"
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          Included Features (comma-separated)
+                        </span>
+                        <input
+                          type="text"
+                          value={(tier.features ?? []).join(', ')}
+                          onChange={(e) =>
+                            updateTier(idx, {
+                              features: e.target.value
+                                .split(',')
+                                .map((s) => s.trim())
+                                .filter(Boolean),
+                            })
+                          }
+                          placeholder="e.g. ATS layout, Cover letter, Editable DOCX"
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Section 2B: Quotation Rules, Deposits & Revision Policy */}

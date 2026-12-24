@@ -21,7 +21,7 @@ interface CategoryEditorModalProps {
   onCreate: (payload: Omit<ServiceCategoryItem, 'id' | 'sortOrder' | 'isActive'>) => Promise<boolean>;
   onUpdate: (
     categoryId: string,
-    updates: Partial<Omit<ServiceCategoryItem, 'id' | 'name'>>
+    updates: Partial<Omit<ServiceCategoryItem, 'id'>>
   ) => Promise<boolean>;
 }
 
@@ -46,7 +46,7 @@ export function CategoryEditorModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    if (!isEditing && trimmedName.length < 2) {
+    if (trimmedName.length < 2) {
       setError('Category name must be at least 2 characters.');
       return;
     }
@@ -62,11 +62,12 @@ export function CategoryEditorModal({
       let ok = false;
       if (isEditing && initialCategory) {
         ok = await onUpdate(initialCategory.id, {
-          displayTitle: displayTitle.trim() || initialCategory.name,
+          name: trimmedName,
+          displayTitle: displayTitle.trim() || trimmedName,
           description:
-            description.trim() || `Digital services under ${initialCategory.name}.`,
+            description.trim() || `Digital services under ${trimmedName}.`,
           image: trimmedImage,
-          imageAlt: `${displayTitle.trim() || initialCategory.name} at OHIS Cyber Space`,
+          imageAlt: `${displayTitle.trim() || trimmedName} at OHIS Cyber Space`,
           iconKey,
           isActive,
         });
@@ -128,12 +129,16 @@ export function CategoryEditorModal({
             <input
               type="text"
               required
-              disabled={isEditing}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Business & CAC Filing"
-              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] disabled:bg-slate-50 disabled:text-slate-500 focus:border-[#00668A] focus:outline-none"
+              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
             />
+            {isEditing && initialCategory && name.trim() !== initialCategory.name && (
+              <span className="text-[11px] text-[#00668A]">
+                All services currently under &ldquo;{initialCategory.name}&rdquo; will automatically move to the new name.
+              </span>
+            )}
           </label>
 
           <label className="flex flex-col gap-1.5">

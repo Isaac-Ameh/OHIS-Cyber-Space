@@ -30,6 +30,7 @@ const DRAFT_STORAGE_KEY = 'ohis_request_draft_v1';
 interface SavedDraft {
   mode: 'browse' | 'describe';
   serviceId: string;
+  tierId?: string;
   speed: 'Standard' | 'Express';
   complexity: 'Standard' | 'Complex';
   pageCount: number;
@@ -112,6 +113,9 @@ export function RequestSubmissionPage() {
     const preferred = requestHandoff?.serviceId || initialDraft?.serviceId || selectedServiceId;
     return activeServices.some((s) => s.id === preferred) ? preferred : activeServices[0].id;
   });
+  const [selectedTierId, setSelectedTierId] = useState<string>(
+    () => requestHandoff?.tierId || initialDraft?.tierId || ''
+  );
   const [speed, setSpeed] = useState<'Standard' | 'Express'>(
     requestHandoff?.speed ?? initialDraft?.speed ?? 'Standard'
   );
@@ -159,6 +163,20 @@ export function RequestSubmissionPage() {
 
   const serviceDefaults = useMemo(() => getServiceDefaults(activeService), [activeService]);
 
+  const serviceTiers = useMemo(
+    () => activeService.pricingTiers ?? [],
+    [activeService.pricingTiers]
+  );
+
+  const selectedTier = useMemo(() => {
+    if (serviceTiers.length === 0) return null;
+    return (
+      serviceTiers.find((t) => t.id === selectedTierId) ??
+      serviceTiers.find((t) => t.isPopular) ??
+      serviceTiers[0]
+    );
+  }, [serviceTiers, selectedTierId]);
+
   const selectedAddons = useMemo(
     () => activeService.addons.filter((a) => selectedAddonIds.includes(a.id)),
     [activeService.addons, selectedAddonIds]
@@ -172,8 +190,9 @@ export function RequestSubmissionPage() {
         complexity,
         pageCount,
         selectedAddons,
+        selectedTier,
       }),
-    [activeService, speed, complexity, pageCount, selectedAddons]
+    [activeService, speed, complexity, pageCount, selectedAddons, selectedTier]
   );
 
   const filteredServices = useMemo(() => {
@@ -187,6 +206,7 @@ export function RequestSubmissionPage() {
       const payload: SavedDraft = {
         mode: entryMode,
         serviceId,
+        tierId: selectedTier?.id,
         speed,
         complexity,
         pageCount,
@@ -199,7 +219,18 @@ export function RequestSubmissionPage() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [entryMode, serviceId, speed, complexity, pageCount, selectedAddonIds, notes, describeInput, step]);
+  }, [
+    entryMode,
+    serviceId,
+    selectedTier?.id,
+    speed,
+    complexity,
+    pageCount,
+    selectedAddonIds,
+    notes,
+    describeInput,
+    step,
+  ]);
 
   const runOhisAnalysis = useCallback(
     async (promptText: string, explicitServiceId?: string) => {
@@ -265,6 +296,9 @@ export function RequestSubmissionPage() {
     } else if (requestHandoff.serviceId) {
       setServiceId(requestHandoff.serviceId);
     }
+    if (requestHandoff.tierId) {
+      setSelectedTierId(requestHandoff.tierId);
+    }
     if (requestHandoff.assistantSummary) {
       setHandoffBanner(requestHandoff.assistantSummary);
     }
@@ -275,6 +309,8 @@ export function RequestSubmissionPage() {
     setServiceId(nextId);
     setSelectedAddonIds([]);
     const nextSvc = activeServices.find((s) => s.id === nextId);
+    const nextTiers = nextSvc?.pricingTiers ?? [];
+    setSelectedTierId(nextTiers.find((t) => t.isPopular)?.id ?? nextTiers[0]?.id ?? '');
     if (nextSvc && nextSvc.quoteMode !== 'Per-Page' && (nextSvc.perPagePrice ?? 0) === 0) {
       setPageCount(1);
     }
@@ -354,6 +390,7 @@ export function RequestSubmissionPage() {
         .filter((f): f is File => Boolean(f));
       const result = await submitServiceRequest({
         serviceId: activeService.id,
+        tierId: selectedTier?.id,
         speed,
         complexity,
         pageCount,
@@ -383,6 +420,7 @@ export function RequestSubmissionPage() {
     rawFilesById,
     submitServiceRequest,
     activeService.id,
+    selectedTier?.id,
     speed,
     complexity,
     pageCount,
@@ -709,7 +747,11 @@ export function RequestSubmissionPage() {
                               {srv.shortSubtitle}
                             </p>
                             <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
-                              <span>{srv.turnaround}</span>
+                              <span>
+                                {(srv.pricingTiers?.length ?? 0) > 0
+                                  ? `${srv.pricingTiers!.length} packages · ${srv.turnaround}`
+                                  : srv.turnaround}
+                              </span>
                               <span className="text-[#00668A]">{modeLabel}</span>
                             </div>
                           </button>
@@ -747,6 +789,67 @@ export function RequestSubmissionPage() {
                       </select>
                     )}
                   </div>
+
+                  {/* Optional Multi-Tier Package Selector */}
+                  {serviceTiers.length > 0 && (
+                    <div className="space-y-2.5">
+                      <span className="text-xs font-semibold text-[#0B192C]">
+                        Choose Package Tier
+                      </span>
+                      <div
+                        className={`grid grid-cols-1 ${
+                          serviceTiers.length === 2
+                            ? 'sm:grid-cols-2'
+                            : 'sm:grid-cols-2 md:grid-cols-3'
+                        } gap-3`}
+                      >
+                        {serviceTiers.map((tier) => {
+                          const active = selectedTier?.id === tier.id;
+                          return (
+                            <button
+                              key={tier.id}
+                              type="button"
+                              onClick={() => setSelectedTierId(tier.id)}
+                              className={`text-left p-4 rounded-xl border transition-all flex flex-col justify-between gap-2 ${
+                                active
+                                  ? 'border-[#00668A] bg-[#F0F9FF] ring-2 ring-[#38BDF8]/30'
+                                  : 'border-slate-200 bg-white hover:border-sky-300'
+                              }`}
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <span className="text-sm font-bold text-[#0B192C]">
+                                    {tier.name}
+                                    {tier.isPopular && (
+                                      <span className="ml-1.5 text-[11px] font-semibold text-[#00668A]">
+                                        · Popular
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="font-mono text-xs font-bold text-[#00668A] tabular-nums shrink-0">
+                                    {formatNaira(tier.price)}
+                                  </span>
+                                </div>
+                                {tier.summary && (
+                                  <p className="text-xs text-slate-600 leading-snug">
+                                    {tier.summary}
+                                  </p>
+                                )}
+                                {(tier.features?.length ?? 0) > 0 && (
+                                  <p className="text-[11px] text-slate-500 pt-1">
+                                    {tier.features!.slice(0, 3).join(' · ')}
+                                  </p>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500">
+                                {tier.turnaround || activeService.turnaround}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Scope Complexity & Document Volume */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1012,9 +1115,12 @@ export function RequestSubmissionPage() {
                     </p>
                     <h2 className="font-display text-2xl font-bold text-[#0B192C] mt-0.5">
                       {activeService.name}
+                      {selectedTier ? ` — ${selectedTier.name}` : ''}
                     </h2>
                     <p className="text-xs text-slate-500 mt-1">
-                      {activeService.category} · {complexity} Scope · {speed} Turnaround
+                      {activeService.category}
+                      {selectedTier ? ` · ${selectedTier.name} Package` : ''} · {complexity} Scope ·{' '}
+                      {speed} Turnaround
                       {pageCount > 1 ? ` · ${pageCount} Pages` : ''}
                     </p>
                   </div>
@@ -1204,7 +1310,7 @@ export function RequestSubmissionPage() {
                   </p>
                 </div>
                 <span className="font-mono text-[11px] font-semibold text-slate-500 uppercase">
-                  {activeService.turnaround}
+                  {selectedTier?.turnaround || activeService.turnaround}
                 </span>
               </div>
 
