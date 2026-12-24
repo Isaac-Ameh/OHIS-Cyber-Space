@@ -88,7 +88,11 @@ function collectConfiguredKeys(): { label: string; key: string }[] {
 
   const pushUnique = (rawVal?: string) => {
     if (!rawVal) return;
-    const cleaned = rawVal.trim().replace(/^['"]+|['"]+$/g, '').trim();
+    const cleaned = rawVal
+      .trim()
+      .replace(/^['"]+|['"]+$/g, '')
+      .replace(/^bearer\s+/i, '')
+      .trim();
     if (!cleaned || cleaned.length < 10) return;
     if (seen.has(cleaned)) return;
     seen.add(cleaned);

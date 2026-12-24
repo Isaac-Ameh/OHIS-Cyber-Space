@@ -299,14 +299,14 @@ export function createExpressApp(): Express {
         if (err.code === 'NO_KEYS') {
           res.status(503).json({
             error:
-              'OHIS is not connected yet. Please configure comma-separated GROQ_API_KEYS_ in your environment variables.',
+              'OHIS is not connected yet. Please configure comma-separated GROQ_API_KEYS (or GROQ_API_KEYS_) in your environment variables.',
           });
           return;
         }
         if (err.code === 'AUTH_FAILED') {
           res.status(502).json({
             error:
-              'OHIS could not authenticate with the configured Groq keys. Please verify GROQ_API_KEYS_ in your environment variables.',
+              'OHIS could not authenticate with the configured Groq keys. Please verify your Groq API keys in GROQ_API_KEYS (or GROQ_API_KEYS_) in Vercel Environment Variables and redeploy.',
           });
           return;
         }
