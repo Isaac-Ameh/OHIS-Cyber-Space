@@ -5,12 +5,8 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index?__path=$1"
-    },
-    {
-      "source": "/api",
-      "destination": "/api/index"
+      "source": "/api/:path*",
+      "destination": "/api/index?__path=:path*"
     },
     {
       "source": "/((?!api(?:/|$)).*)",
