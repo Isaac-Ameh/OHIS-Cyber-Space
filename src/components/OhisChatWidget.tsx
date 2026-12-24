@@ -61,32 +61,245 @@ function makeWelcomeMessage(): UiMessage {
     id: 'ohis-welcome',
     role: 'assistant',
     content:
-      "Hello! I'm OHIS, the AI customer representative for OHIS Cyber Space.\n\nTell me what you need help with—whether it's an online registration, professional CV, project formatting, graphic design, website, or data analysis—and I'll guide you to the right service, starting price, and next steps.",
+      "Hello! I'm **OHIS**, the AI customer representative for **OHIS Cyber Space**.\n\nTell me what you need help with—such as an online registration, professional CV, project formatting, graphic design, website, or data analysis—and I'll guide you to the right service, starting price, and next steps.",
     timestamp: timeLabel(),
   };
 }
 
-function FormattedMessageText({ text }: { text: string }) {
-  const blocks = text.split('\n');
-  return (
-    <div className="space-y-1.5">
-      {blocks.map((line, index) => {
-        const trimmed = line.trim();
-        if (!trimmed) {
-          return <div key={index} className="h-1" aria-hidden="true" />;
-        }
-        if (trimmed.startsWith('- ') || trimmed.startsWith('• ')) {
-          return (
-            <div key={index} className="flex items-start gap-2">
-              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#0284C7] shrink-0" aria-hidden="true" />
-              <span>{trimmed.slice(2)}</span>
-            </div>
-          );
-        }
-        return <p key={index}>{trimmed}</p>;
-      })}
-    </div>
-  );
+/**
+ * Safely parses inline markdown (**bold**, *italic*, `code`) into React elements
+ * without ever using raw HTML injection.
+ */
+function renderInlineMarkdown(text: string, isUser: boolean): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const tokenRegex = /(\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let keyIdx = 0;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (
+      (token.startsWith('**') && token.endsWith('**')) ||
+      (token.startsWith('__') && token.endsWith('__'))
+    ) {
+      nodes.push(
+        <strong
+          key={`b-${keyIdx++}`}
+          className={isUser ? 'font-semibold text-white' : 'font-semibold text-[#0B192C]'}
+        >
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      nodes.push(
+        <code
+          key={`c-${keyIdx++}`}
+          className={
+            isUser
+              ? 'font-mono text-[12px] px-1.5 py-0.5 rounded bg-white/15 text-white'
+              : 'font-mono text-[12px] px-1.5 py-0.5 rounded bg-[#F0F9FF] text-[#00668A] border border-sky-100'
+          }
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      nodes.push(
+        <em key={`i-${keyIdx++}`} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    } else {
+      nodes.push(token);
+    }
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+
+  return nodes;
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  return /^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(trimmed);
+}
+
+function parseTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+function FormattedMessageText({ text, isUser = false }: { text: string; isUser?: boolean }) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const elements: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+
+    // Blank spacer line
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      elements.push(
+        <hr
+          key={`hr-${i}`}
+          className={isUser ? 'border-white/20 my-1.5' : 'border-sky-100 my-1.5'}
+        />
+      );
+      i += 1;
+      continue;
+    }
+
+    // Markdown table block
+    if (
+      trimmed.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparatorLine(lines[i + 1])
+    ) {
+      const headers = parseTableRow(trimmed);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().includes('|') && !isTableSeparatorLine(lines[i])) {
+        rows.push(parseTableRow(lines[i]));
+        i += 1;
+      }
+      elements.push(
+        <div
+          key={`tbl-${i}`}
+          className="my-1.5 overflow-x-auto rounded-xl border border-sky-100 bg-[#F8FBFE]"
+        >
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#E0F2FE]/60 text-[#0B192C]">
+                {headers.map((head, hIdx) => (
+                  <th key={hIdx} className="px-2.5 py-1.5 font-semibold border-b border-sky-100">
+                    {renderInlineMarkdown(head, false)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rIdx) => (
+                <tr key={rIdx} className="border-b last:border-b-0 border-sky-100/80">
+                  {row.map((cell, cIdx) => (
+                    <td key={cIdx} className="px-2.5 py-1.5 text-[#0F172A] align-top">
+                      {renderInlineMarkdown(cell, false)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Headings (#, ##, ###, ####)
+    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      elements.push(
+        <h3
+          key={`h-${i}`}
+          className={
+            isUser
+              ? 'text-[13px] font-bold text-white pt-1'
+              : 'text-[13px] font-bold text-[#0B192C] pt-1 tracking-[-0.01em]'
+          }
+        >
+          {renderInlineMarkdown(headingMatch[1], isUser)}
+        </h3>
+      );
+      i += 1;
+      continue;
+    }
+
+    // Bullet list group (- , * , • )
+    if (/^[-*•]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      const startIdx = i;
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ''));
+        i += 1;
+      }
+      elements.push(
+        <ul key={`ul-${startIdx}`} className="space-y-1.5 pl-0.5">
+          {items.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span
+                className={
+                  isUser
+                    ? 'mt-[7px] w-1.5 h-1.5 rounded-full bg-sky-200 shrink-0'
+                    : 'mt-[7px] w-1.5 h-1.5 rounded-full bg-[#0284C7] shrink-0'
+                }
+                aria-hidden="true"
+              />
+              <span className="flex-1 min-w-0">{renderInlineMarkdown(item, isUser)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Numbered list group (1. , 2. , ...)
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const items: { num: string; body: string }[] = [];
+      const startIdx = i;
+      while (i < lines.length) {
+        const m = lines[i].trim().match(/^(\d+)[.)]\s+(.+)$/);
+        if (!m) break;
+        items.push({ num: m[1], body: m[2] });
+        i += 1;
+      }
+      elements.push(
+        <ol key={`ol-${startIdx}`} className="space-y-1.5 pl-0.5">
+          {items.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span
+                className={
+                  isUser
+                    ? 'mt-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-white/20 text-[10px] font-bold text-white shrink-0'
+                    : 'mt-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-[#E0F2FE] text-[10px] font-bold text-[#00668A] shrink-0'
+                }
+                aria-hidden="true"
+              >
+                {item.num}
+              </span>
+              <span className="flex-1 min-w-0">{renderInlineMarkdown(item.body, isUser)}</span>
+            </li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    // Standard paragraph
+    elements.push(
+      <p key={`p-${i}`} className="leading-[1.58]">
+        {renderInlineMarkdown(trimmed, isUser)}
+      </p>
+    );
+    i += 1;
+  }
+
+  return <div className="space-y-2">{elements}</div>;
 }
 
 export function OhisChatWidget() {
@@ -448,16 +661,23 @@ export function OhisChatWidget() {
                   className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
                 >
                   <div
-                    className={`max-w-[88%] sm:max-w-[86%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                    className={`max-w-[90%] sm:max-w-[88%] rounded-2xl px-3.5 py-3 text-[13.5px] leading-[1.58] ${
                       isUser
-                        ? 'bg-[#00668A] text-white rounded-br-md'
-                        : 'bg-white border border-sky-100 text-[#0F172A] rounded-bl-md shadow-[0_2px_10px_-6px_rgba(11,25,44,0.12)]'
+                        ? 'bg-[#00668A] text-white rounded-br-md shadow-[0_6px_18px_-10px_rgba(0,102,138,0.5)]'
+                        : 'bg-white border border-sky-100/95 text-[#0F172A] rounded-bl-md shadow-[0_4px_16px_-8px_rgba(11,25,44,0.14)]'
                     }`}
                   >
                     {!isUser && (
-                      <p className="text-[11px] font-semibold text-[#00668A] mb-1">OHIS</p>
+                      <div className="flex items-center gap-1.5 mb-2 pb-1.5 border-b border-sky-50">
+                        <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-[#0B192C] text-[#38BDF8] font-display font-bold text-[10px] leading-none">
+                          O
+                        </span>
+                        <span className="text-[11px] font-bold tracking-wide text-[#00668A]">
+                          OHIS
+                        </span>
+                      </div>
                     )}
-                    <FormattedMessageText text={msg.content} />
+                    <FormattedMessageText text={msg.content} isUser={isUser} />
                   </div>
                   <span className="mt-1 px-1 text-[10px] text-slate-400">{msg.timestamp}</span>
                 </div>
