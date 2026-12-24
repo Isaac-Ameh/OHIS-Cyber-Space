@@ -182,32 +182,41 @@ async function createGeminiOhisReply(
     content: [{ type: 'text' as const, text: msg.content }],
   }));
 
+  const modelsToTry = ['gemini-helium', 'gemini-3.5-flash-lite'];
   let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: inputSteps,
-        system_instruction: systemInstruction,
-        generation_config: {
-          thinking_level: 'low',
-        },
-        store: false,
-      });
 
-      const reply = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
-      if (!reply) {
-        throw new Error('Empty response received from Gemini.');
+  for (const model of modelsToTry) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const interaction = await ai.interactions.create({
+          model,
+          input: inputSteps,
+          system_instruction: systemInstruction,
+          generation_config: {
+            thinking_level: 'low',
+          },
+          store: false,
+        });
+
+        const reply = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
+        if (!reply) {
+          throw new Error(`Empty response received from ${model}.`);
+        }
+        return reply;
+      } catch (err) {
+        lastError = err;
+        const status = (err as { status?: number })?.status;
+        const msg = err instanceof Error ? err.message : '';
+        // If rate-limited or unavailable on this model, immediately try next model
+        if (status === 429 || status === 404 || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('Rate limit')) {
+          break;
+        }
+        if (attempt === 0 && (status === undefined || status >= 500)) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
+        }
+        throw err;
       }
-      return reply;
-    } catch (err) {
-      lastError = err;
-      const status = (err as { status?: number })?.status;
-      if (attempt === 0 && (status === undefined || status >= 500)) {
-        await new Promise((r) => setTimeout(r, 450));
-        continue;
-      }
-      throw err;
     }
   }
   throw lastError;
@@ -260,6 +269,29 @@ export function createExpressApp(): Express {
   const app = express();
 
   app.set('trust proxy', 1);
+
+  // Normalize path if a serverless proxy ever forwards without the /api prefix or via /api/index
+  app.use((req, _res, next) => {
+    const rawUrl = req.url || '/';
+    if (
+      rawUrl === '/api/index' ||
+      rawUrl.startsWith('/api/index?') ||
+      rawUrl === '/index' ||
+      rawUrl.startsWith('/index?')
+    ) {
+      const origHeader =
+        (typeof req.headers['x-vercel-original-url'] === 'string' &&
+          req.headers['x-vercel-original-url']) ||
+        (typeof req.headers['x-forwarded-uri'] === 'string' && req.headers['x-forwarded-uri']) ||
+        (typeof req.headers['x-invoke-path'] === 'string' && req.headers['x-invoke-path']) ||
+        '';
+      if (origHeader.startsWith('/api/') && !origHeader.startsWith('/api/index')) {
+        req.url = origHeader;
+      }
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -621,25 +653,35 @@ export function createExpressApp(): Express {
           ],
         };
 
-        const interaction = await ai.interactions.create({
-          model: 'gemini-helium',
-          input: promptText,
-          system_instruction: assistSystemPrompt,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: assistSchema,
-          },
-          generation_config: {
-            thinking_level: 'low',
-          },
-          store: false,
-        });
+        for (const geminiModel of ['gemini-helium', 'gemini-3.5-flash-lite']) {
+          try {
+            const interaction = await ai.interactions.create({
+              model: geminiModel,
+              input: promptText,
+              system_instruction: assistSystemPrompt,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: assistSchema,
+              },
+              generation_config: {
+                thinking_level: 'low',
+              },
+              store: false,
+            });
 
-        const rawText = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
-        const parsed = extractJsonObject(rawText);
-        res.json(applyParsedAssist(parsed));
-        return;
+            const rawText =
+              typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
+            const parsed = extractJsonObject(rawText);
+            res.json(applyParsedAssist(parsed));
+            return;
+          } catch (modelErr) {
+            console.warn(
+              `[OHIS Assist Gemini Fallback:${geminiModel}]`,
+              modelErr instanceof Error ? modelErr.message : 'Gemini JSON assist error'
+            );
+          }
+        }
       } catch (err) {
         console.warn(
           '[OHIS Assist Gemini Fallback]',

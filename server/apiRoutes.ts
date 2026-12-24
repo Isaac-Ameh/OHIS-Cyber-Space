@@ -37,7 +37,7 @@ import {
   isEmailConfigured,
   sendTransactionalEmail,
 } from './notifications.js';
-import { getGroqKeyCount, isGroqConfigured } from './groqRotator.js';
+import { getGroqKeyCount, getGroqModel, isGroqConfigured } from './groqRotator.js';
 
 function isPaystackConfigured(): boolean {
   const key = process.env.PAYSTACK_SECRET_KEY?.trim();
@@ -417,6 +417,7 @@ export function createApiRouter(): Router {
     const supabaseConfigured = isSupabaseConfigured();
     const groqConfigured = isGroqConfigured();
     const groqKeyCount = getGroqKeyCount();
+    const groqModel = getGroqModel();
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
     const paystackConfigured = isPaystackConfigured();
     const emailConfigured = isEmailConfigured();
@@ -427,6 +428,7 @@ export function createApiRouter(): Router {
       supabaseConfigured,
       groqConfigured,
       groqKeyCount,
+      groqModel,
       geminiConfigured,
       paystackConfigured,
       emailConfigured,

@@ -40,8 +40,12 @@ interface GroqKeySlot {
 }
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const DEFAULT_PRIMARY_MODEL = 'llama-3.3-70b-versatile';
-const DEFAULT_FALLBACK_MODEL = 'llama-3.1-8b-instant';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+
+// Active Groq 2026 production chat models (llama-3.3-70b-versatile & llama-3.1-8b-instant were retired Aug 2026)
+const DEFAULT_PRIMARY_MODEL = 'openai/gpt-oss-120b';
+const DEFAULT_FALLBACK_MODEL = 'openai/gpt-oss-20b';
+
 const REQUEST_TIMEOUT_MS = 18_000;
 const PROACTIVE_MIN_REMAINING_REQUESTS = 1;
 const PROACTIVE_MIN_REMAINING_TOKENS = 1200;
@@ -49,6 +53,8 @@ const PROACTIVE_MIN_REMAINING_TOKENS = 1200;
 let keySlots: GroqKeySlot[] = [];
 let loadedSignature = '';
 let activeCursor = 0;
+
+let discoveredModelCache: { model: string; expiresAt: number } | null = null;
 
 /**
  * Parses Groq duration headers like "2m14.5s", "45s", "500ms", "1h30m", or numeric seconds "60".
@@ -58,7 +64,6 @@ export function parseGroqDurationMs(raw: string | null | undefined): number | nu
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed) return null;
 
-  // Plain numeric Retry-After (seconds)
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
     const secs = Number(trimmed);
     return Number.isFinite(secs) && secs >= 0 ? Math.ceil(secs * 1000) : null;
@@ -101,18 +106,17 @@ function collectConfiguredKeys(): { label: string; key: string }[] {
 
   const pushCommaList = (rawList?: string) => {
     if (!rawList) return;
-    // Strip outer quotes if the entire comma-separated env var was wrapped in quotes
     const normalized = rawList.trim().replace(/^['"]+|['"]+$/g, '');
     for (const part of normalized.split(/[,\n;]+/)) {
       pushUnique(part);
     }
   };
 
-  // Primary Vercel & server env variable: comma-separated GROQ_API_KEYS_
+  // Primary Vercel & server env variables: comma-separated GROQ_API_KEYS or GROQ_API_KEYS_
+  pushCommaList(process.env.GROQ_API_KEYS);
   pushCommaList(process.env.GROQ_API_KEYS_);
 
-  // Secondary fallbacks for flexibility
-  pushCommaList(process.env.GROQ_API_KEYS);
+  // Secondary fallbacks for individual numbered keys
   pushUnique(process.env.GROQ_API_KEY_1);
   pushUnique(process.env.GROQ_API_KEY_2);
   pushUnique(process.env.GROQ_API_KEY_3);
@@ -123,7 +127,9 @@ function collectConfiguredKeys(): { label: string; key: string }[] {
 
 function syncKeySlots(): GroqKeySlot[] {
   const configured = collectConfiguredKeys();
-  const nextSignature = configured.map((c) => `${c.label}:${c.key.slice(0, 6)}:${c.key.length}`).join('|');
+  const nextSignature = configured
+    .map((c) => `${c.label}:${c.key.slice(0, 6)}:${c.key.length}`)
+    .join('|');
 
   if (nextSignature === loadedSignature && keySlots.length === configured.length) {
     return keySlots;
@@ -169,7 +175,75 @@ export function isGroqConfigured(): boolean {
 }
 
 export function getGroqModel(): string {
-  return process.env.GROQ_MODEL?.trim() || DEFAULT_PRIMARY_MODEL;
+  const envModel = process.env.GROQ_MODEL?.trim();
+  // Automatically upgrade retired Aug 2026 Llama 3.1/3.3 IDs if left in an older env var
+  if (
+    envModel &&
+    envModel !== 'llama-3.3-70b-versatile' &&
+    envModel !== 'llama-3.1-8b-instant'
+  ) {
+    return envModel;
+  }
+  return DEFAULT_PRIMARY_MODEL;
+}
+
+async function discoverLiveChatModel(apiKey: string): Promise<string | null> {
+  const now = Date.now();
+  if (discoveredModelCache && discoveredModelCache.expiresAt > now) {
+    return discoveredModelCache.model;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(GROQ_MODELS_URL, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as {
+      data?: Array<{ id?: string; active?: boolean }>;
+    } | null;
+
+    const ids = (json?.data ?? [])
+      .filter((m) => m && typeof m.id === 'string' && m.active !== false)
+      .map((m) => m.id!)
+      .filter((id) => {
+        const lower = id.toLowerCase();
+        return (
+          !lower.includes('whisper') &&
+          !lower.includes('tts') &&
+          !lower.includes('guard') &&
+          !lower.includes('embed') &&
+          !lower.includes('playai') &&
+          !lower.includes('orpheus') &&
+          !lower.includes('safeguard')
+        );
+      });
+
+    if (ids.length === 0) return null;
+
+    const preferredOrder = [
+      'openai/gpt-oss-120b',
+      'openai/gpt-oss-20b',
+      'qwen/qwen3-32b',
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'meta-llama/llama-4-maverick-17b-128e-instruct',
+    ];
+    const picked =
+      preferredOrder.find((pref) => ids.includes(pref)) ||
+      ids.find((id) => id.includes('gpt-oss')) ||
+      ids.find((id) => id.includes('llama') || id.includes('qwen')) ||
+      ids[0];
+
+    discoveredModelCache = { model: picked, expiresAt: now + 60 * 60_000 };
+    console.info(`[Groq Rotator] Auto-discovered active Groq chat model: ${picked}`);
+    return picked;
+  } catch {
+    return null;
+  }
 }
 
 function buildOrderedCandidateIndices(slots: GroqKeySlot[], now: number): number[] {
@@ -193,7 +267,6 @@ function buildOrderedCandidateIndices(slots: GroqKeySlot[], now: number): number
     return healthy;
   }
 
-  // If every key is currently cooling down, try the soonest-expiring slot if it's nearly ready (<= 2.5s)
   cooling.sort((a, b) => a.waitMs - b.waitMs);
   if (cooling[0] && cooling[0].waitMs <= 2500) {
     return [cooling[0].idx];
@@ -261,13 +334,11 @@ function computeRateLimitCooldownMs(headers: Headers, errorBodyText: string): {
     lower.includes('rpd') ||
     lower.includes('tpd');
 
-  // Also check if Groq mentions "try again in XmYs" inside the JSON error message
   const inlineWaitMatch = lower.match(/try again in\s+([0-9.hms]+)/);
   const inlineWaitMs = inlineWaitMatch ? parseGroqDurationMs(inlineWaitMatch[1]) : null;
 
   if (isDailyLimit) {
     const detected = Math.max(retryAfterMs ?? 0, resetReqMs ?? 0, inlineWaitMs ?? 0);
-    // Daily limit: respect Groq's exact reset window, defaulting to 15 minutes if header omitted
     const cooldownMs = Math.max(detected > 0 ? detected + 2000 : 15 * 60_000, 60_000);
     return {
       cooldownMs: Math.min(cooldownMs, 24 * 60 * 60_000),
@@ -296,6 +367,7 @@ async function callSingleGroqSlot(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
+  const isGptOss = model.toLowerCase().includes('gpt-oss');
   const payload: Record<string, unknown> = {
     model,
     messages: [
@@ -303,8 +375,12 @@ async function callSingleGroqSlot(
       ...options.messages.map((m) => ({ role: m.role, content: m.content })),
     ],
     temperature: options.temperature ?? (options.jsonMode ? 0.2 : 0.45),
-    max_tokens: options.maxTokens ?? (options.jsonMode ? 900 : 800),
+    max_completion_tokens: options.maxTokens ?? (isGptOss ? 1200 : 850),
   };
+
+  if (isGptOss) {
+    payload.reasoning_effort = 'low';
+  }
 
   if (useJsonFormat) {
     payload.response_format = { type: 'json_object' };
@@ -326,14 +402,15 @@ async function callSingleGroqSlot(
 }
 
 /**
- * Executes a Groq chat completion with automatic 3-key RPM/RPD/TPM rotation & instant failover.
+ * Executes a Groq chat completion with automatic multi-key RPM/RPD/TPM rotation,
+ * active 2026 model defaults, and automatic live model discovery fallback.
  */
 export async function groqChatCompletion(options: GroqCompletionOptions): Promise<string> {
   const slots = syncKeySlots();
   if (slots.length === 0) {
     throw new GroqRotatorError(
       'NO_KEYS',
-      'No Groq API keys configured. Set comma-separated GROQ_API_KEYS_ in your environment variables.'
+      'No Groq API keys configured. Set comma-separated GROQ_API_KEYS (or GROQ_API_KEYS_) in your environment variables.'
     );
   }
 
@@ -355,16 +432,22 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
   for (const idx of candidateIndices) {
     const slot = slots[idx];
 
-    // If this was a nearly-ready slot, wait out the brief remaining cooldown
     const remainingWait = slot.cooldownUntil - Date.now();
     if (remainingWait > 0 && remainingWait <= 2500) {
       await new Promise((r) => setTimeout(r, remainingWait + 50));
     }
 
-    const modelsToTry =
-      primaryModel === DEFAULT_FALLBACK_MODEL
-        ? [primaryModel]
-        : [primaryModel, DEFAULT_FALLBACK_MODEL];
+    const modelsToTry: string[] = [primaryModel];
+    if (!modelsToTry.includes(DEFAULT_FALLBACK_MODEL)) {
+      modelsToTry.push(DEFAULT_FALLBACK_MODEL);
+    }
+    if (discoveredModelCache && discoveredModelCache.expiresAt > Date.now()) {
+      if (!modelsToTry.includes(discoveredModelCache.model)) {
+        modelsToTry.push(discoveredModelCache.model);
+      }
+    }
+
+    let triedLiveDiscovery = false;
 
     for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
       const model = modelsToTry[mIdx];
@@ -390,7 +473,6 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
             slot.lastLimitReason = null;
             activeCursor = idx;
 
-            // Proactive RPM/RPD/TPM check so the NEXT request switches keys seamlessly before hitting 429
             inspectProactiveRateHeaders(slot, idx, slots.length, response.headers);
             return content;
           }
@@ -409,7 +491,7 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
             console.warn(
               `[Groq Rotator] ${slot.label} hit 429 (${reason}). Rotating to next key (cooldown ${Math.round(cooldownMs / 1000)}s).`
             );
-            break; // Break model loop & try next key slot immediately
+            break;
           }
 
           // HTTP 401 / 403: Invalid or revoked API key -> park slot & rotate immediately
@@ -423,7 +505,7 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
             console.warn(
               `[Groq Rotator] ${slot.label} authentication failed (HTTP ${response.status}). Rotating to next key.`
             );
-            break; // Move to next key slot
+            break;
           }
 
           // HTTP 400 with json_validate_failed -> retry once without strict json_object mode
@@ -437,16 +519,26 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
             continue;
           }
 
-          // Model unavailable / deprecated -> try fallback model on same key
+          // Model unavailable / deprecated -> try next model or live-discover active Groq models
           if (
-            (response.status === 404 || response.status === 400) &&
-            mIdx < modelsToTry.length - 1 &&
-            (errorText.toLowerCase().includes('model') || errorText.toLowerCase().includes('decommissioned'))
+            response.status === 404 ||
+            (response.status === 400 &&
+              (errorText.toLowerCase().includes('model') ||
+                errorText.toLowerCase().includes('decommissioned') ||
+                errorText.toLowerCase().includes('reasoning_effort')))
           ) {
             console.warn(
-              `[Groq Rotator] Model "${model}" unavailable on ${slot.label}; retrying with "${modelsToTry[mIdx + 1]}".`
+              `[Groq Rotator] Model "${model}" returned HTTP ${response.status} on ${slot.label}.`
             );
-            break; // Break format loop, proceed to next model in modelsToTry
+            if (mIdx === modelsToTry.length - 1 && !triedLiveDiscovery) {
+              triedLiveDiscovery = true;
+              const liveModel = await discoverLiveChatModel(slot.key);
+              if (liveModel && !modelsToTry.includes(liveModel)) {
+                modelsToTry.push(liveModel);
+              }
+            }
+            lastErrorMessage = `Model "${model}" unavailable (HTTP ${response.status}).`;
+            break;
           }
 
           // Transient 5xx -> brief cooldown on this slot and rotate to next key
@@ -476,7 +568,6 @@ export async function groqChatCompletion(options: GroqCompletionOptions): Promis
         }
       }
 
-      // If this slot was put into cooldown (429 / 401 / 5xx / timeout), move immediately to the next key slot
       if (slot.cooldownUntil > Date.now()) {
         break;
       }
