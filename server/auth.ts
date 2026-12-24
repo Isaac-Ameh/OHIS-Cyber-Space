@@ -1,6 +1,6 @@
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import type { NextFunction, Request, Response } from 'express';
-import { extractSupabaseError, getSupabaseAdmin } from './supabase.ts';
+import { extractSupabaseError, getSupabaseAdmin } from './supabase.js';
 
 export type UserRole = 'customer' | 'staff' | 'owner';
 

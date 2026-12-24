@@ -1,19 +1,19 @@
 import 'dotenv/config';
 import express, { type Express } from 'express';
 import { GoogleGenAI } from '@google/genai';
-import { createApiRouter } from './apiRoutes.ts';
+import { createApiRouter } from './apiRoutes.js';
 import {
   buildLiveOhisCatalogueSection,
   fetchAllServices,
   getDefaultServicesFormatted,
   getSupabaseAdmin,
-} from './supabase.ts';
-import { calculateAuthoritativeQuote } from './pricing.ts';
+} from './supabase.js';
+import { calculateAuthoritativeQuote } from './pricing.js';
 import {
   groqChatCompletion,
   GroqRotatorError,
   isGroqConfigured,
-} from './groqRotator.ts';
+} from './groqRotator.js';
 
 interface ChatMessage {
   role: 'user' | 'assistant';

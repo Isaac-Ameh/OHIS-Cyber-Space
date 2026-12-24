@@ -10,7 +10,7 @@ import {
   requireStaffOrOwner,
   resolveOptionalAuth,
   type AuthedRequest,
-} from './auth.ts';
+} from './auth.js';
 import {
   ALLOWED_ICON_KEYS,
   ALLOWED_MIME_TYPES,
@@ -30,14 +30,14 @@ import {
   ORDER_DOCUMENTS_BUCKET,
   ORDER_STAGES_LIST,
   sanitizeFileName,
-} from './supabase.ts';
-import { calculateAuthoritativeQuote } from './pricing.ts';
+} from './supabase.js';
+import { calculateAuthoritativeQuote } from './pricing.js';
 import {
   getOwnerNotificationEmails,
   isEmailConfigured,
   sendTransactionalEmail,
-} from './notifications.ts';
-import { getGroqKeyCount, isGroqConfigured } from './groqRotator.ts';
+} from './notifications.js';
+import { getGroqKeyCount, isGroqConfigured } from './groqRotator.js';
 
 function isPaystackConfigured(): boolean {
   const key = process.env.PAYSTACK_SECRET_KEY?.trim();

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { createExpressApp } from './createExpressApp.ts';
+import { createExpressApp } from '../server/createExpressApp.js';
 
 export const config = {
   maxDuration: 30,
