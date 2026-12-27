@@ -8,6 +8,7 @@ import type {
   ServiceItem,
   ServicePricingTier,
 } from '../../data/types';
+import { resolveDisplayServiceContent } from '../../data/serviceContentPresets';
 import { ServiceIcon } from '../ServiceIcon';
 
 const ICON_OPTIONS: { key: ServiceIconKey; label: string }[] = [
@@ -110,15 +111,16 @@ export function ServiceEditorModal({
     initialService?.revisionPolicy ??
       'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.'
   );
-  const [description, setDescription] = useState(initialService?.description ?? '');
+  const resolvedInitial = initialService ? resolveDisplayServiceContent(initialService) : null;
+  const [description, setDescription] = useState(resolvedInitial?.description ?? '');
   const [iconKey, setIconKey] = useState<ServiceIconKey>(
     initialService?.iconKey ?? 'description'
   );
   const [featured, setFeatured] = useState(Boolean(initialService?.featured));
 
   const [included, setIncluded] = useState<{ title: string; detail: string }[]>(
-    initialService?.included?.length
-      ? initialService.included
+    resolvedInitial?.included?.length
+      ? resolvedInitial.included
       : [
           {
             title: 'Verified Quality Check',
@@ -132,8 +134,8 @@ export function ServiceEditorModal({
   );
 
   const [requiredDocsText, setRequiredDocsText] = useState(
-    initialService?.requiredDocs?.length
-      ? initialService.requiredDocs.join('\n')
+    resolvedInitial?.requiredDocs?.length
+      ? resolvedInitial.requiredDocs.join('\n')
       : 'Brief description of your requirements and any supporting files'
   );
 

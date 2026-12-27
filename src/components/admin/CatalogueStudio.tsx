@@ -25,93 +25,17 @@ import type {
   ServiceItem,
 } from '../../data/types';
 import { formatNaira } from '../../data/seed';
+import {
+  getCategorySuggestionPresets,
+  getSmartServiceContent,
+  type ServiceSuggestionPreset,
+} from '../../data/serviceContentPresets';
 import { ServiceIcon } from '../ServiceIcon';
 
 const TIERS_SQL_SNIPPET = `alter table public.services
   add column if not exists pricing_tiers jsonb not null default '[]'::jsonb;
 create index if not exists idx_service_categories_sort_order
   on public.service_categories (sort_order asc, created_at asc);`;
-
-interface ServiceSuggestionPreset {
-  name: string;
-  price: number;
-  mode: QuoteMode;
-  turnaround: string;
-}
-
-const SUGGESTION_GROUPS: { keywords: string[]; items: ServiceSuggestionPreset[] }[] = [
-  {
-    keywords: ['educat', 'exam', 'school', 'academic', 'project', 'jamb', 'waec', 'neco'],
-    items: [
-      { name: 'JAMB UTME / Direct Entry Registration', price: 8500, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'NECO / WAEC Registration & Pin', price: 7500, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'Post-UTME Screening Registration', price: 4500, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'Postgraduate Application Portal Filing', price: 12000, mode: 'Owner Quote', turnaround: '24h Turnaround' },
-      { name: 'WAEC / NECO Result Checker & Printout', price: 2500, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'NYSC Mobilisation & Call-Up Letter', price: 4000, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'Final Year Project Formatting (APA / MLA)', price: 10000, mode: 'Per-Page', turnaround: '48h Turnaround' },
-    ],
-  },
-  {
-    keywords: ['registrat', 'applicat', 'online', 'portal', 'govt', 'government', 'cac', 'nin'],
-    items: [
-      { name: 'NIN Slip Reprint & Verification', price: 2500, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'BVN & NIN Linkage Support', price: 3000, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'CAC Business Name Registration', price: 28000, mode: 'Owner Quote', turnaround: '3–5 Days' },
-      { name: 'International Passport Online Application', price: 10000, mode: 'Owner Quote', turnaround: '24h Turnaround' },
-      { name: 'Police Character Certificate Filing', price: 8000, mode: 'Owner Quote', turnaround: '24h Turnaround' },
-      { name: 'TIN & Tax Clearance Portal Registration', price: 6500, mode: 'Automatic', turnaround: '24h Turnaround' },
-    ],
-  },
-  {
-    keywords: ['typing', 'document', 'cv', 'resume', 'edit', 'write', 'word', 'pdf'],
-    items: [
-      { name: 'Document Typesetting & Formatting', price: 2500, mode: 'Per-Page', turnaround: '24h Turnaround' },
-      { name: 'ATS-Ready CV & Tailored Cover Letter', price: 6500, mode: 'Automatic', turnaround: '24h Turnaround' },
-      { name: 'Statement of Purpose (SOP) Editing', price: 9500, mode: 'Owner Quote', turnaround: '48h Turnaround' },
-      { name: 'PDF Conversion, Merging & Compression', price: 1500, mode: 'Automatic', turnaround: 'Same Day' },
-      { name: 'PowerPoint Presentation Deck Design', price: 8000, mode: 'Per-Page', turnaround: '24h Turnaround' },
-    ],
-  },
-  {
-    keywords: ['graphic', 'design', 'brand', 'flyer', 'logo', 'poster', 'print'],
-    items: [
-      { name: 'Event Flyer / Social Media Poster', price: 5000, mode: 'Automatic', turnaround: '24h Turnaround' },
-      { name: 'Business Logo & Brand Identity Kit', price: 20000, mode: 'Owner Quote', turnaround: '48h Turnaround' },
-      { name: 'Business Card & Staff ID Card Design', price: 4500, mode: 'Automatic', turnaround: '24h Turnaround' },
-      { name: 'Church / Programme Booklet Layout', price: 15000, mode: 'Owner Quote', turnaround: '48h Turnaround' },
-    ],
-  },
-  {
-    keywords: ['web', 'tech', 'digital', 'software', 'site', 'it'],
-    items: [
-      { name: 'Personal Portfolio Website', price: 45000, mode: 'Owner Quote', turnaround: '5–7 Days' },
-      { name: 'Business Landing Page Setup', price: 60000, mode: 'Owner Quote', turnaround: '5–7 Days' },
-      { name: 'Google Business Profile Verification', price: 12000, mode: 'Automatic', turnaround: '48h Turnaround' },
-      { name: 'Domain & Business Email Configuration', price: 10000, mode: 'Automatic', turnaround: '24h Turnaround' },
-    ],
-  },
-];
-
-const FALLBACK_SUGGESTIONS: ServiceSuggestionPreset[] = [
-  { name: 'JAMB UTME Registration', price: 8500, mode: 'Automatic', turnaround: 'Same Day' },
-  { name: 'Post-UTME Screening Filing', price: 4500, mode: 'Automatic', turnaround: 'Same Day' },
-  { name: 'NIN Slip Reprint & Verification', price: 2500, mode: 'Automatic', turnaround: 'Same Day' },
-  { name: 'CAC Business Name Registration', price: 28000, mode: 'Owner Quote', turnaround: '3–5 Days' },
-  { name: 'Final Year Project Formatting', price: 10000, mode: 'Per-Page', turnaround: '48h Turnaround' },
-];
-
-function getSuggestionsForCategory(
-  categoryName: string,
-  existingServices: ServiceItem[]
-): ServiceSuggestionPreset[] {
-  const lowerCat = categoryName.toLowerCase();
-  const matched =
-    SUGGESTION_GROUPS.find((group) => group.keywords.some((kw) => lowerCat.includes(kw)))?.items ??
-    FALLBACK_SUGGESTIONS;
-  const existingNames = new Set(existingServices.map((s) => s.name.trim().toLowerCase()));
-  return matched.filter((item) => !existingNames.has(item.name.trim().toLowerCase())).slice(0, 5);
-}
 
 interface CatalogueStudioProps {
   isOwner: boolean;
@@ -235,7 +159,7 @@ export function CatalogueStudio({
   }, [services, effectiveCategoryName, statusFilter, searchQuery]);
 
   const suggestedPresets = useMemo(
-    () => getSuggestionsForCategory(effectiveCategoryName, services),
+    () => getCategorySuggestionPresets(effectiveCategoryName, services),
     [effectiveCategoryName, services]
   );
 
@@ -282,11 +206,13 @@ export function CatalogueStudio({
 
     if (trimmedName.length < 2 || !Number.isFinite(parsedPrice) || parsedPrice < 100) return;
 
+    const smartContent = getSmartServiceContent(trimmedName, targetCategory);
+
     setAddingSrv(true);
     try {
       const ok = await onAddServiceQuick({
         name: trimmedName,
-        shortSubtitle: `${targetCategory} service`,
+        shortSubtitle: smartContent.shortSubtitle,
         category: targetCategory,
         quoteMode: quickSrvMode,
         turnaround: quickSrvTurnaround.trim() || '24h Turnaround',
@@ -303,18 +229,9 @@ export function CatalogueStudio({
         revisionPolicy:
           'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
         pricingTiers: [],
-        description: `Fast, professionally handled ${trimmedName.toLowerCase()} delivered directly in your OHIS Cyber Space portal.`,
-        included: [
-          {
-            title: 'Verified Quality Check',
-            detail: 'Double-checked by our specialist team before final delivery.',
-          },
-          {
-            title: 'Private Portal Delivery',
-            detail: 'Completed files uploaded safely to your Customer Portal.',
-          },
-        ],
-        requiredDocs: ['Brief description and any supporting reference files'],
+        description: smartContent.description,
+        included: smartContent.included,
+        requiredDocs: smartContent.requiredDocs,
         addons: [],
         iconKey: activeCategoryObj?.iconKey ?? 'description',
         featured: false,

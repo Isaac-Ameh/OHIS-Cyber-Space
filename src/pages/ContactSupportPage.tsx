@@ -129,12 +129,12 @@ export function ContactSupportPage() {
 
   return (
     <PublicLayout>
-      <section className="bg-gradient-to-b from-[#F0F9FF] via-[#F8FBFE] to-white py-12 sm:py-16">
+      <section className="bg-gradient-to-b from-[#CBE7FD] via-[#D8EEFE] to-[#DFF2FE] py-12 sm:py-16">
         <div className="max-w-6xl mx-auto px-5 sm:px-8">
           <button
             type="button"
             onClick={() => navigate('home')}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00668A] hover:underline mb-6"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0369A1] hover:underline mb-6"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Back to Home</span>
@@ -144,22 +144,22 @@ export function ContactSupportPage() {
             {/* Left Column: Direct Human Support Information */}
             <div className="lg:col-span-5 space-y-6">
               <div className="space-y-3">
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-[0.14em] text-[#00668A]">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-[0.14em] text-[#0369A1]">
                   <Headset className="w-4 h-4" aria-hidden="true" />
                   <span>Human Support Desk</span>
                 </p>
-                <h1 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-tight text-[#0B192C] leading-[1.1] [text-wrap:balance]">
+                <h1 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-tight text-[#0B1F3A] leading-[1.1] [text-wrap:balance]">
                   Speak directly with the OHIS Cyber Space team
                 </h1>
-                <p className="text-sm sm:text-base leading-relaxed text-slate-600">
+                <p className="text-sm sm:text-base leading-relaxed text-[#1E3A5F]">
                   Send your question, custom quotation inquiry, or escalation below. Your message is
                   delivered straight to the main OHIS Cyber Space admin notification inbox—no
                   account sign-in required.
                 </p>
               </div>
 
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-4">
-                <h2 className="font-display text-lg font-bold text-[#0B192C]">
+              <div className="bg-[#F2F9FF] border border-sky-300/85 rounded-2xl p-6 space-y-4">
+                <h2 className="font-display text-lg font-bold text-[#0B1F3A]">
                   Direct Contact Lines
                 </h2>
                 <div className="space-y-3 text-sm text-slate-700">
@@ -202,20 +202,20 @@ export function ContactSupportPage() {
             {/* Right Column: Validated Support Form or Confirmation */}
             <div className="lg:col-span-7">
               {submittedTicket ? (
-                <div className="bg-white border border-sky-200 rounded-2xl p-8 sm:p-10 space-y-6">
+                <div className="bg-[#F2F9FF] border border-sky-300/90 rounded-2xl p-8 sm:p-10 space-y-6">
                   <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#DCFCE7] text-[#15803D]">
                     <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
                   </div>
                   <div className="space-y-2">
-                    <p className="font-mono text-xs font-semibold text-[#00668A] tabular-nums">
+                    <p className="font-mono text-xs font-semibold text-[#0369A1] tabular-nums">
                       Support Reference · {submittedTicket.ticketRef}
                     </p>
-                    <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0B192C]">
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0B1F3A]">
                       Your message has been sent to our human support team
                     </h2>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-sm sm:text-base text-[#1E3A5F] leading-relaxed">
                       The OHIS Cyber Space main admin has been notified and will follow up with you
-                      at <strong className="text-[#0B192C]">{submittedTicket.email}</strong> (or on
+                      at <strong className="text-[#0B1F3A]">{submittedTicket.email}</strong> (or on
                       your phone number if provided).
                     </p>
                   </div>
@@ -225,7 +225,7 @@ export function ContactSupportPage() {
                       <button
                         type="button"
                         onClick={() => openPortal()}
-                        className="px-5 py-2.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold hover:bg-[#00516E] transition-colors whitespace-nowrap"
+                        className="px-5 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#0369A1] transition-colors whitespace-nowrap"
                       >
                         Go to My Portal
                       </button>
@@ -237,14 +237,14 @@ export function ContactSupportPage() {
                         setMessage('');
                         setAttachedOhisSummary('');
                       }}
-                      className="px-5 py-2.5 rounded-[10px] bg-white border border-slate-200 text-[#0B192C] text-sm font-semibold hover:border-[#00668A] transition-colors whitespace-nowrap"
+                      className="px-5 py-2.5 rounded-[10px] bg-[#E5F4FE] border border-sky-300 text-[#0B1F3A] text-sm font-semibold hover:border-[#0369A1] transition-colors whitespace-nowrap"
                     >
                       Send Another Message
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate('catalogue')}
-                      className="px-4 py-2.5 text-sm font-semibold text-[#00668A] hover:underline whitespace-nowrap"
+                      className="px-4 py-2.5 text-sm font-semibold text-[#0369A1] hover:underline whitespace-nowrap"
                     >
                       Browse Services
                     </button>
@@ -254,10 +254,10 @@ export function ContactSupportPage() {
                 <form
                   onSubmit={handleSubmit}
                   noValidate
-                  className="bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-8 space-y-5"
+                  className="bg-[#F2F9FF] border border-sky-300/85 rounded-2xl p-6 sm:p-8 space-y-5 shadow-[0_18px_40px_-24px_rgba(11,31,58,0.2)]"
                 >
                   <div className="space-y-1">
-                    <h2 className="font-display text-2xl font-bold text-[#0B192C]">
+                    <h2 className="font-display text-2xl font-bold text-[#0B1F3A]">
                       Send a message to Human Support
                     </h2>
                     <p className="text-xs text-slate-500">

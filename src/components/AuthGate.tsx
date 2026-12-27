@@ -37,17 +37,17 @@ export function AuthGate({
   if (clerkConfigured && !isSignedIn) {
     return (
       <PublicLayout>
-        <section className="bg-gradient-to-b from-[#F0F9FF] via-white to-white py-14 sm:py-20">
+        <section className="bg-gradient-to-b from-[#CBE7FD] via-[#DFF2FE] to-[#DFF2FE] py-14 sm:py-20">
           <div className="max-w-5xl mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5 space-y-4 lg:pt-6">
-              <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-[#00668A]">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-[#0369A1]">
                 <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Private Account Access</span>
               </p>
-              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B192C] leading-tight">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1F3A] leading-tight">
                 {title}
               </h1>
-              <p className="text-sm sm:text-base leading-relaxed text-slate-600">{subtitle}</p>
+              <p className="text-sm sm:text-base leading-relaxed text-[#33506E]">{subtitle}</p>
 
               {clerkHealth && !clerkHealth.valid && clerkHealth.message && (
                 <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900">
@@ -61,8 +61,8 @@ export function AuthGate({
                   onClick={() => setMode('sign-in')}
                   className={`px-4 py-2 rounded-[10px] text-xs font-semibold border transition-colors ${
                     mode === 'sign-in'
-                      ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#00668A]'
+                      ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                      : 'bg-[#F2F9FF] text-[#0B1F3A] border-sky-300/80 hover:border-[#0369A1]'
                   }`}
                 >
                   Sign In
@@ -72,8 +72,8 @@ export function AuthGate({
                   onClick={() => setMode('sign-up')}
                   className={`px-4 py-2 rounded-[10px] text-xs font-semibold border transition-colors ${
                     mode === 'sign-up'
-                      ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#00668A]'
+                      ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
+                      : 'bg-[#F2F9FF] text-[#0B1F3A] border-sky-300/80 hover:border-[#0369A1]'
                   }`}
                 >
                   Create Free Account
@@ -122,16 +122,16 @@ export function AuthGate({
     return (
       <PublicLayout>
         <section className="max-w-2xl mx-auto px-5 sm:px-8 py-20">
-          <div className="rounded-2xl bg-white border border-slate-200 p-8 shadow-xs space-y-4">
+          <div className="rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-8 shadow-xs space-y-4">
             <div className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-amber-50 text-amber-700 border border-amber-200">
               <ShieldAlert className="w-5 h-5" aria-hidden="true" />
             </div>
-            <h1 className="font-display text-2xl font-bold text-[#0B192C]">
+            <h1 className="font-display text-2xl font-bold text-[#0B1F3A]">
               Owner or Staff Access Required
             </h1>
-            <p className="text-sm leading-relaxed text-slate-600">
+            <p className="text-sm leading-relaxed text-[#33506E]">
               You are currently signed in as{' '}
-              <strong className="text-[#0B192C]">{user?.email || 'a customer account'}</strong>.
+              <strong className="text-[#0B1F3A]">{user?.email || 'a customer account'}</strong>.
               Only the OHIS Cyber Space owner or authorized staff can access the Administration
               Dashboard.
             </p>
@@ -139,14 +139,14 @@ export function AuthGate({
               <button
                 type="button"
                 onClick={() => navigate('customer-dashboard')}
-                className="px-5 py-2.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold hover:bg-[#00516E] transition-colors"
+                className="px-5 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#132E54] transition-colors"
               >
                 Go to Customer Portal
               </button>
               <button
                 type="button"
                 onClick={() => navigate('home')}
-                className="px-5 py-2.5 rounded-[10px] border border-slate-200 text-sm font-semibold text-slate-700 hover:border-[#00668A]"
+                className="px-5 py-2.5 rounded-[10px] bg-[#E5F4FE] border border-sky-300/80 text-sm font-semibold text-[#0B1F3A] hover:border-[#0369A1]"
               >
                 Return Home
               </button>

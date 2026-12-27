@@ -13,10 +13,12 @@ import { PublicLayout } from '../components/PublicLayout';
 import { useApp } from '../context/AppContext';
 import { getServiceDefaults, resolveServiceProposalMode } from '../data/pricing';
 import { formatNaira } from '../data/seed';
+import { resolveDisplayServiceContent } from '../data/serviceContentPresets';
 
 export function ServiceDetailsPage() {
   const { services, selectedServiceId, navigate, openRequestWithHandoff } = useApp();
   const service = services.find((s) => s.id === selectedServiceId) ?? services[0];
+  const displayContent = useMemo(() => resolveDisplayServiceContent(service), [service]);
   const defaults = getServiceDefaults(service);
   const proposalMode = resolveServiceProposalMode(service, 'Standard', 1);
   const tiers = useMemo(() => service.pricingTiers ?? [], [service.pricingTiers]);
@@ -39,32 +41,32 @@ export function ServiceDetailsPage() {
 
   return (
     <PublicLayout>
-      <section className="bg-gradient-to-b from-[#F0F9FF] to-white border-b border-slate-200/80 py-10 lg:py-14">
+      <section className="bg-gradient-to-b from-[#CBE7FD] to-[#DFF2FE] border-b border-sky-300/80 py-10 lg:py-14">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-5">
           <nav
             aria-label="Breadcrumb"
-            className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500"
+            className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#33506E]"
           >
             <button
               type="button"
               onClick={() => navigate('catalogue')}
-              className="inline-flex items-center gap-1.5 hover:text-[#00668A] transition-colors"
+              className="inline-flex items-center gap-1.5 hover:text-[#0369A1] transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Service Catalogue</span>
             </button>
             <span aria-hidden="true">/</span>
-            <span className="text-[#0F172A]">{service.name}</span>
+            <span className="text-[#0B1F3A] font-semibold">{service.name}</span>
           </nav>
 
           <div className="max-w-3xl space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#00668A]">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0369A1]">
               {service.category} · {proposalMode} Quotation · {service.turnaround}
             </p>
-            <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B192C] [text-wrap:balance]">
+            <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B1F3A] [text-wrap:balance]">
               {service.name}
             </h1>
-            <p className="text-base leading-relaxed text-slate-600">{service.description}</p>
+            <p className="text-base leading-relaxed text-[#1E3A5F]">{displayContent.description}</p>
           </div>
         </div>
       </section>
@@ -98,8 +100,8 @@ export function ServiceDetailsPage() {
                         onClick={() => setSelectedTierId(tier.id)}
                         className={`text-left rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-all ${
                           isSelected
-                            ? 'border-[#00668A] bg-[#F0F9FF] ring-2 ring-[#38BDF8]/30'
-                            : 'border-slate-200 bg-white hover:border-sky-300'
+                            ? 'border-[#0B1F3A] bg-[#CBE7FD] ring-2 ring-[#38BDF8]/45'
+                            : 'border-sky-300/80 bg-[#F2F9FF] hover:border-[#0369A1]'
                         }`}
                       >
                         <div className="space-y-2.5">
@@ -158,7 +160,7 @@ export function ServiceDetailsPage() {
                 What Is Included
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-5 border-t border-slate-200">
-                {service.included.map((item) => (
+                {displayContent.included.map((item) => (
                   <div key={item.title} className="flex items-start gap-3">
                     <CheckCircle2
                       className="w-5 h-5 text-[#00668A] shrink-0 mt-0.5"
@@ -174,15 +176,15 @@ export function ServiceDetailsPage() {
             </section>
 
             {/* Required Documents */}
-            <section className="bg-[#F8FAFC] border border-slate-200 rounded-2xl p-6 sm:p-7 space-y-3.5">
-              <h2 className="font-display text-2xl font-bold text-[#0F172A]">
+            <section className="bg-[#CBE7FD] border border-sky-300/90 rounded-2xl p-6 sm:p-7 space-y-3.5">
+              <h2 className="font-display text-2xl font-bold text-[#0B1F3A]">
                 What You Will Need to Upload
               </h2>
-              <ul className="space-y-2.5 text-sm text-slate-700">
-                {service.requiredDocs.map((doc) => (
+              <ul className="space-y-2.5 text-sm text-[#1E3A5F]">
+                {displayContent.requiredDocs.map((doc) => (
                   <li key={doc} className="flex items-start gap-2.5">
                     <FileUp
-                      className="w-4 h-4 text-[#00668A] shrink-0 mt-0.5"
+                      className="w-4 h-4 text-[#0369A1] shrink-0 mt-0.5"
                       aria-hidden="true"
                     />
                     <span>{doc}</span>
@@ -193,19 +195,19 @@ export function ServiceDetailsPage() {
 
             {/* Revision & Payment Policies */}
             <section className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#00668A] flex items-center gap-1.5">
+              <div className="bg-[#F2F9FF] border border-sky-300/80 rounded-2xl p-6 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#0369A1] flex items-center gap-1.5">
                   <RefreshCw className="w-4 h-4" aria-hidden="true" />
                   <span>Revision Policy ({defaults.includedRevisions} rounds)</span>
                 </p>
-                <p className="text-sm text-slate-600 leading-relaxed">{defaults.revisionPolicy}</p>
+                <p className="text-sm text-[#33506E] leading-relaxed">{defaults.revisionPolicy}</p>
               </div>
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#00668A] flex items-center gap-1.5">
+              <div className="bg-[#F2F9FF] border border-sky-300/80 rounded-2xl p-6 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#0369A1] flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                   <span>Quotation &amp; Payment Policy</span>
                 </p>
-                <p className="text-sm text-slate-600 leading-relaxed">
+                <p className="text-sm text-[#33506E] leading-relaxed">
                   {defaults.allowDeposit
                     ? `${proposalMode} quotation. Supports ${defaults.depositPercent}% deposit upfront or full Paystack payment upon quotation approval.`
                     : `${proposalMode} quotation. Paid securely via Paystack only after you review and approve the final quotation.`}
@@ -215,20 +217,20 @@ export function ServiceDetailsPage() {
           </div>
 
           {/* Sticky Pricing & CTA Sidebar */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-[0_12px_32px_-20px_rgba(11,25,44,0.12)] space-y-6">
+          <aside className="lg:col-span-4 lg:sticky lg:top-24 bg-[#F2F9FF] border border-sky-300/90 rounded-2xl p-6 sm:p-7 shadow-[0_18px_38px_-24px_rgba(11,31,58,0.24)] space-y-6">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5A7FA3]">
                 {selectedTier ? `${selectedTier.name} Package` : 'Standard Package'}
               </p>
-              <p className="font-display text-4xl font-bold text-[#0B192C] tabular-nums mt-1">
+              <p className="font-display text-4xl font-bold text-[#0B1F3A] tabular-nums mt-1">
                 {formatNaira(selectedTier ? selectedTier.price : service.basePrice)}
               </p>
-              <p className="text-sm text-slate-600 mt-1">
-                {service.shortSubtitle} · {selectedTier?.turnaround || service.turnaround}
+              <p className="text-sm text-[#33506E] mt-1">
+                {displayContent.shortSubtitle} · {selectedTier?.turnaround || service.turnaround}
               </p>
             </div>
 
-            <div className="border-t border-slate-200 pt-5 space-y-3 text-sm">
+            <div className="border-t border-sky-200/80 pt-5 space-y-3 text-sm">
               {defaults.perPagePrice > 0 && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-slate-600">Additional page rate</span>

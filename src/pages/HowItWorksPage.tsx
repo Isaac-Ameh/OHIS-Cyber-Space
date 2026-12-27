@@ -202,18 +202,18 @@ export function HowItWorksPage() {
       </section>
 
       {/* Six-Step Animated Vertical Timeline Walkthrough */}
-      <section className="py-16 sm:py-24 bg-white">
+      <section className="py-16 sm:py-24 bg-[#DFF2FE]">
         <div className="max-w-6xl mx-auto px-5 sm:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12 sm:mb-16">
             <div className="max-w-2xl">
-              <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+              <p className="text-xs font-semibold tracking-[0.16em] text-[#0369A1]">
                 Step-by-Step Guide
               </p>
-              <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B192C] [text-wrap:balance]">
+              <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1F3A] [text-wrap:balance]">
                 Six structured steps designed for speed and clarity
               </h2>
             </div>
-            <p className="font-mono text-xs text-slate-500 tabular-nums shrink-0">
+            <p className="font-mono text-xs text-[#33506E] tabular-nums shrink-0">
               Step 0{activeStepIndex + 1} / 0{FULL_STEPS.length}
             </p>
           </div>
@@ -221,11 +221,11 @@ export function HowItWorksPage() {
           <div className="relative">
             {/* Vertical Animated Progress Track */}
             <div
-              className="hidden md:block absolute left-[23px] top-6 bottom-6 w-[2px] bg-slate-200 rounded-full overflow-hidden"
+              className="hidden md:block absolute left-[23px] top-6 bottom-6 w-[2px] bg-sky-300 rounded-full overflow-hidden"
               aria-hidden="true"
             >
               <div
-                className="w-full h-full bg-gradient-to-b from-[#0B192C] via-[#00668A] to-[#38BDF8] origin-top transition-transform duration-150 ease-out"
+                className="w-full h-full bg-gradient-to-b from-[#0B1F3A] via-[#0369A1] to-[#38BDF8] origin-top transition-transform duration-150 ease-out"
                 style={{ transform: `scaleY(${scrollProgress})` }}
               />
             </div>
@@ -244,10 +244,10 @@ export function HowItWorksPage() {
                     <span
                       className={`hidden md:inline-flex absolute left-0 top-6 w-12 h-12 rounded-full items-center justify-center border-2 transition-all duration-300 ${
                         isCurrent
-                          ? 'bg-[#0B192C] border-[#0B192C] text-white scale-105 shadow-[0_10px_22px_-8px_rgba(11,25,44,0.4)]'
+                          ? 'bg-[#0B1F3A] border-[#0B1F3A] text-[#38BDF8] scale-105 shadow-[0_10px_22px_-8px_rgba(11,31,58,0.45)]'
                           : isReached
-                          ? 'bg-[#00668A] border-[#00668A] text-white'
-                          : 'bg-white border-slate-300 text-slate-400'
+                          ? 'bg-[#0369A1] border-[#0369A1] text-white'
+                          : 'bg-[#F2F9FF] border-sky-300 text-[#5A7FA3]'
                       }`}
                       aria-hidden="true"
                     >
@@ -257,8 +257,8 @@ export function HowItWorksPage() {
                     <div
                       className={`rounded-2xl border p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start transition-all duration-300 ${
                         isCurrent
-                          ? 'bg-[#F6FAFD] border-[#7DD3FC] shadow-[0_16px_36px_-26px_rgba(0,102,138,0.28)]'
-                          : 'bg-white border-slate-200/90 hover:border-slate-300'
+                          ? 'bg-[#CBE7FD] border-[#0369A1] shadow-[0_16px_36px_-26px_rgba(11,31,58,0.3)]'
+                          : 'bg-[#F2F9FF] border-sky-300/80 hover:border-[#0369A1]/60'
                       }`}
                     >
                       <div className="lg:col-span-5 space-y-2">
@@ -375,44 +375,44 @@ export function HowItWorksPage() {
       </section>
 
       {/* Privacy, Revisions & Turnaround Guarantees */}
-      <section className="py-16 sm:py-20 bg-white">
+      <section className="py-16 sm:py-20 bg-[#CBE7FD]">
         <div className="max-w-6xl mx-auto px-5 sm:px-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-            <div className="space-y-3">
-              <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F0F9FF] text-[#00668A] border border-sky-200/70">
+            <div className="space-y-3 rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-6">
+              <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
                 <Lock className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="font-display text-xl font-bold text-[#0B192C]">
+              <h3 className="font-display text-xl font-bold text-[#0B1F3A]">
                 Private document vault
               </h3>
-              <p className="text-sm leading-relaxed text-slate-600">
+              <p className="text-sm leading-relaxed text-[#33506E]">
                 Uploaded credentials, academic drafts, and finished deliverables stay locked inside
                 your personal portal—never exposed publicly or mixed with other accounts.
               </p>
             </div>
 
-            <div className="space-y-3">
-              <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F0F9FF] text-[#00668A] border border-sky-200/70">
+            <div className="space-y-3 rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-6">
+              <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
                 <RefreshCw className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="font-display text-xl font-bold text-[#0B192C]">
+              <h3 className="font-display text-xl font-bold text-[#0B1F3A]">
                 Built-in revision check
               </h3>
-              <p className="text-sm leading-relaxed text-slate-600">
+              <p className="text-sm leading-relaxed text-[#33506E]">
                 When your work reaches customer review, you can inspect every deliverable and
                 request adjustments directly from your order tracking page before confirming
                 completion.
               </p>
             </div>
 
-            <div className="space-y-3">
-              <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F0F9FF] text-[#00668A] border border-sky-200/70">
+            <div className="space-y-3 rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-6">
+              <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
                 <Clock className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="font-display text-xl font-bold text-[#0B192C]">
+              <h3 className="font-display text-xl font-bold text-[#0B1F3A]">
                 Standard &amp; express options
               </h3>
-              <p className="text-sm leading-relaxed text-slate-600">
+              <p className="text-sm leading-relaxed text-[#33506E]">
                 Choose standard delivery for everyday tasks or select express priority turnaround
                 whenever you are working against a tight submission or registration deadline.
               </p>

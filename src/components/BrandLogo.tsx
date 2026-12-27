@@ -85,8 +85,8 @@ export function BrandLogo({
       <span
         className={`inline-flex items-center justify-center ${markSizeClass} rounded-lg font-display font-bold tracking-tight shrink-0 transition-colors ${
           surface === 'dark'
-            ? 'bg-white text-[#09111E] group-hover:bg-[#38BDF8]'
-            : 'bg-[#0B192C] text-[#38BDF8] group-hover:bg-[#00668A] group-hover:text-white'
+            ? 'bg-[#38BDF8] text-[#08172B] group-hover:bg-[#7DD3FC]'
+            : 'bg-[#0B1F3A] text-[#38BDF8] group-hover:bg-[#0369A1] group-hover:text-white'
         }`}
       >
         O
@@ -94,13 +94,13 @@ export function BrandLogo({
       <span className="flex flex-col leading-none">
         <span
           className={`font-display ${wordmarkSizeClass} font-bold tracking-tight whitespace-nowrap ${
-            surface === 'dark' ? 'text-white' : 'text-[#0F172A]'
+            surface === 'dark' ? 'text-white' : 'text-[#0B1F3A]'
           }`}
         >
           OHIS{' '}
           <span
             className={`font-medium ${
-              surface === 'dark' ? 'text-slate-300' : 'text-[#00668A]'
+              surface === 'dark' ? 'text-[#7DD3FC]' : 'text-[#0369A1]'
             }`}
           >
             Cyber Space
@@ -109,7 +109,7 @@ export function BrandLogo({
         {subtitle && (
           <span
             className={`text-[11px] font-medium mt-1 leading-none ${
-              surface === 'dark' ? 'text-[#7DD3FC]' : 'text-[#00668A]'
+              surface === 'dark' ? 'text-sky-200' : 'text-[#0369A1]'
             }`}
           >
             {subtitle}

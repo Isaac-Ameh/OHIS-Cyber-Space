@@ -3,10 +3,10 @@
 
 @theme {
   --color-brand-sky: #38BDF8;
-  --color-brand-ice: #E0F2FE;
-  --color-brand-white: #FFFFFF;
-  --color-brand-ink: #0F172A;
-  --color-brand-navy: #0B192C;
+  --color-brand-ice: #CFEAFE;
+  --color-brand-white: #F2F9FF;
+  --color-brand-ink: #0B1F3A;
+  --color-brand-navy: #0B1F3A;
 
   --color-success: #15803D;
   --color-on-success: #FFFFFF;
@@ -18,15 +18,15 @@
   --color-warning-container: #FEF3C7;
   --color-on-warning-container: #78350F;
 
-  --color-primary: #00668A;
+  --color-primary: #0369A1;
   --color-on-primary: #FFFFFF;
   --color-primary-container: #38BDF8;
-  --color-on-primary-container: #00354A;
+  --color-on-primary-container: #062844;
 
-  --color-secondary: #3B6379;
+  --color-secondary: #1E4E79;
   --color-on-secondary: #FFFFFF;
-  --color-secondary-container: #E0F2FE;
-  --color-on-secondary-container: #00354A;
+  --color-secondary-container: #CBEAFE;
+  --color-on-secondary-container: #082744;
 
   --color-tertiary: #0284C7;
   --color-tertiary-container: #BAE6FD;
@@ -37,24 +37,24 @@
   --color-error-container: #FFDAD6;
   --color-on-error-container: #93000A;
 
-  --color-surface: #FFFFFF;
-  --color-surface-dim: #E2E8F0;
-  --color-surface-bright: #FFFFFF;
-  --color-surface-container-lowest: #FFFFFF;
-  --color-surface-container-low: #F8FAFC;
-  --color-surface-container: #F0F9FF;
-  --color-surface-container-high: #E0F2FE;
-  --color-surface-container-highest: #CBEAFE;
-  --color-surface-variant: #E2E8F0;
+  --color-surface: #DFF2FE;
+  --color-surface-dim: #C7E6FD;
+  --color-surface-bright: #F2F9FF;
+  --color-surface-container-lowest: #F4FAFF;
+  --color-surface-container-low: #E4F3FE;
+  --color-surface-container: #D4EEFE;
+  --color-surface-container-high: #BFE4FC;
+  --color-surface-container-highest: #A8D8FA;
+  --color-surface-variant: #CEE9FC;
 
-  --color-on-surface: #0F172A;
-  --color-on-surface-variant: #475569;
+  --color-on-surface: #0B1F3A;
+  --color-on-surface-variant: #33506E;
 
-  --color-outline: #64748B;
-  --color-outline-variant: #CBD5E1;
+  --color-outline: #5A7FA3;
+  --color-outline-variant: #A7D4F6;
 
-  --color-inverse-surface: #0B192C;
-  --color-inverse-on-surface: #F8FAFC;
+  --color-inverse-surface: #0B1F3A;
+  --color-inverse-on-surface: #F0F9FF;
   --color-inverse-primary: #38BDF8;
 
   --font-display: "Afacad Flux", sans-serif;

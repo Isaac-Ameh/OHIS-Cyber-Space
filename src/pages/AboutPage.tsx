@@ -128,16 +128,16 @@ export function AboutPage() {
       </section>
 
       {/* Who We Serve — Clean Asymmetric Architectural Grid */}
-      <section className="py-16 sm:py-24 bg-white">
+      <section className="py-16 sm:py-24 bg-[#DFF2FE]">
         <div className="max-w-7xl mx-auto px-5 sm:px-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
             <div className="max-w-2xl">
-              <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">Who We Serve</p>
-              <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B192C] [text-wrap:balance]">
+              <p className="text-xs font-semibold tracking-[0.16em] text-[#0369A1]">Who We Serve</p>
+              <h2 className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1F3A] [text-wrap:balance]">
                 Practical digital support for everyday milestones
               </h2>
             </div>
-            <p className="text-sm text-slate-500 max-w-sm">
+            <p className="text-sm text-[#33506E] max-w-sm">
               Structured workflows tailored for Nigerian students, job applicants, and growing teams
               working remotely.
             </p>
@@ -146,17 +146,17 @@ export function AboutPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {AUDIENCES.map(({ number, title, description, Icon }, idx) => (
               <Reveal key={title} delayMs={idx * 65}>
-                <article className="h-full bg-[#F8FAFC] border border-slate-200/85 rounded-2xl p-7 space-y-4 hover:border-slate-300 transition-colors">
+                <article className="h-full bg-[#F2F9FF] border border-sky-300/80 rounded-2xl p-7 space-y-4 hover:border-[#0369A1] transition-colors">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white text-[#00668A] border border-slate-200">
+                    <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
                       <Icon className="w-5 h-5" aria-hidden="true" />
                     </span>
-                    <span className="font-mono text-xs font-semibold text-slate-400 tabular-nums">
+                    <span className="font-mono text-xs font-semibold text-[#5A7FA3] tabular-nums">
                       {number}
                     </span>
                   </div>
-                  <h3 className="font-display text-xl font-bold text-[#0B192C]">{title}</h3>
-                  <p className="text-sm leading-relaxed text-slate-600">{description}</p>
+                  <h3 className="font-display text-xl font-bold text-[#0B1F3A]">{title}</h3>
+                  <p className="text-sm leading-relaxed text-[#33506E]">{description}</p>
                 </article>
               </Reveal>
             ))}
@@ -235,29 +235,29 @@ export function AboutPage() {
       </section>
 
       {/* Verified Contact Channels */}
-      <section className="py-16 sm:py-20 bg-white">
+      <section className="py-16 sm:py-20 bg-[#CBE7FD]">
         <div className="max-w-7xl mx-auto px-5 sm:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <div className="lg:col-span-5 space-y-2">
-              <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+              <p className="text-xs font-semibold tracking-[0.16em] text-[#0369A1]">
                 Official Contact Details
               </p>
-              <h2 className="font-display text-3xl font-bold tracking-tight text-[#0B192C]">
+              <h2 className="font-display text-3xl font-bold tracking-tight text-[#0B1F3A]">
                 Verified OHIS Cyber Space channels
               </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
+              <p className="text-sm text-[#1E3A5F] leading-relaxed">
                 Reach us through your private customer portal, official email, or verified WhatsApp
                 support lines.
               </p>
             </div>
 
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-6 space-y-3">
-                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#0B192C]">
-                  <Phone className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+              <div className="rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-6 space-y-3">
+                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#0B1F3A]">
+                  <Phone className="w-4 h-4 text-[#0369A1]" aria-hidden="true" />
                   <span>Phone &amp; WhatsApp Lines</span>
                 </div>
-                <div className="font-mono text-sm text-slate-700 tabular-nums space-y-1">
+                <div className="font-mono text-sm text-[#1E3A5F] tabular-nums space-y-1">
                   <p>0911 338 0413</p>
                   <p>0903 979 9238</p>
                 </div>
@@ -267,31 +267,31 @@ export function AboutPage() {
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00668A] hover:underline pt-1"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0369A1] hover:underline pt-1"
                 >
                   <span>Chat on WhatsApp</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
               </div>
 
-              <div className="rounded-2xl bg-[#F8FAFC] border border-slate-200/90 p-6 space-y-3">
-                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#0B192C]">
-                  <Mail className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+              <div className="rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-6 space-y-3">
+                <div className="flex items-center gap-2.5 text-sm font-semibold text-[#0B1F3A]">
+                  <Mail className="w-4 h-4 text-[#0369A1]" aria-hidden="true" />
                   <span>Official Email &amp; Delivery</span>
                 </div>
                 <a
                   href="mailto:support@ohiscyberspace.com"
-                  className="block text-sm text-[#00668A] font-medium hover:underline break-all"
+                  className="block text-sm text-[#0369A1] font-medium hover:underline break-all"
                 >
                   support@ohiscyberspace.com
                 </a>
-                <div className="pt-1 space-y-1.5 text-xs text-slate-600">
+                <div className="pt-1 space-y-1.5 text-xs text-[#33506E]">
                   <p className="flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#00668A] shrink-0" aria-hidden="true" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#0369A1] shrink-0" aria-hidden="true" />
                     <span>Private portal file vault &amp; Paystack receipts</span>
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#00668A] shrink-0" aria-hidden="true" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#0369A1] shrink-0" aria-hidden="true" />
                     <span>Serving clients across Nigeria &amp; remotely worldwide</span>
                   </p>
                 </div>

@@ -52,23 +52,23 @@ export function PoliciesPage() {
 
   return (
     <PublicLayout>
-      <section className="bg-[#F7F9FB] border-b border-slate-200/80 py-16 sm:py-20">
+      <section className="bg-gradient-to-b from-[#CBE7FD] to-[#DFF2FE] border-b border-sky-300/80 py-16 sm:py-20">
         <div className="max-w-5xl mx-auto px-5 sm:px-8 space-y-4">
-          <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+          <p className="text-xs font-semibold tracking-[0.16em] text-[#0369A1]">
             Policies &amp; Service Standards
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B192C] leading-[1.08] [text-wrap:balance]">
+          <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B1F3A] leading-[1.08] [text-wrap:balance]">
             Clear rules for privacy, quotations, payments, and revisions.
           </h1>
-          <p className="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
+          <p className="text-base sm:text-lg text-[#1E3A5F] max-w-2xl leading-relaxed">
             Every order placed on OHIS Cyber Space follows transparent terms so you always know how
             your files are protected, how prices are calculated, and how revisions work.
           </p>
         </div>
       </section>
 
-      <section className="py-16 sm:py-20 bg-white">
-        <div className="max-w-5xl mx-auto px-5 sm:px-8 divide-y divide-slate-200/90 border-t border-b border-slate-200/90">
+      <section className="py-16 sm:py-20 bg-[#DFF2FE]">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 divide-y divide-sky-300/75 border-t border-b border-sky-300/75">
           {POLICY_SECTIONS.map(({ number, title, Icon, points }) => (
             <article
               key={number}
@@ -76,21 +76,21 @@ export function PoliciesPage() {
             >
               <div className="md:col-span-4 space-y-2.5">
                 <div className="flex items-center gap-2.5">
-                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#F0F9FF] text-[#00668A] border border-sky-200/70">
+                  <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
                     <Icon className="w-4 h-4" aria-hidden="true" />
                   </span>
-                  <span className="font-mono text-xs font-semibold text-[#00668A] tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-[#0369A1] tabular-nums">
                     Policy {number}
                   </span>
                 </div>
-                <h2 className="font-display text-2xl font-bold text-[#0B192C] leading-snug">
+                <h2 className="font-display text-2xl font-bold text-[#0B1F3A] leading-snug">
                   {title}
                 </h2>
               </div>
 
               <div className="md:col-span-8 space-y-3.5">
                 {points.map((pt) => (
-                  <p key={pt} className="text-sm sm:text-[15px] leading-relaxed text-slate-600">
+                  <p key={pt} className="text-sm sm:text-[15px] leading-relaxed text-[#1E3A5F]">
                     {pt}
                   </p>
                 ))}
@@ -99,12 +99,12 @@ export function PoliciesPage() {
           ))}
         </div>
 
-        <div className="max-w-5xl mx-auto px-5 sm:px-8 mt-10 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-600">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 mt-10 flex flex-wrap items-center justify-between gap-4 text-sm text-[#1E3A5F]">
           <p>
             Have a specific policy or confidentiality question? Email{' '}
             <a
               href="mailto:support@ohiscyberspace.com"
-              className="font-medium text-[#00668A] hover:underline"
+              className="font-medium text-[#0369A1] hover:underline"
             >
               support@ohiscyberspace.com
             </a>
@@ -113,7 +113,7 @@ export function PoliciesPage() {
           <button
             type="button"
             onClick={() => navigate('catalogue')}
-            className="inline-flex items-center gap-1.5 font-semibold text-[#0B192C] hover:text-[#00668A] transition-colors"
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0B1F3A] hover:text-[#0369A1] transition-colors"
           >
             <span>Return to Service Catalogue</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />

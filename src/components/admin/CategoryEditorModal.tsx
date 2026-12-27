@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ServiceCategoryItem, ServiceIconKey } from '../../data/types';
 import { ServiceIcon } from '../ServiceIcon';
@@ -43,6 +43,16 @@ export function CategoryEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, saving]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
@@ -52,7 +62,9 @@ export function CategoryEditorModal({
     }
     const trimmedImage = image.trim();
     if (trimmedImage && !trimmedImage.startsWith('https://')) {
-      setError('Cover image URL must begin with https:// (or leave blank for a clean sky-blue cover).');
+      setError(
+        'Cover image URL must begin with https:// (or leave blank for a clean branded header).'
+      );
       return;
     }
 
@@ -64,8 +76,7 @@ export function CategoryEditorModal({
         ok = await onUpdate(initialCategory.id, {
           name: trimmedName,
           displayTitle: displayTitle.trim() || trimmedName,
-          description:
-            description.trim() || `Digital services under ${trimmedName}.`,
+          description: description.trim() || `Digital services under ${trimmedName}.`,
           image: trimmedImage,
           imageAlt: `${displayTitle.trim() || trimmedName} at OHIS Cyber Space`,
           iconKey,
@@ -89,35 +100,44 @@ export function CategoryEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B192C]/50 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0B192C]/55 backdrop-blur-[2px] p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label={isEditing ? 'Edit Category' : 'Create Category'}
     >
+      <div
+        className="fixed inset-0"
+        onClick={() => {
+          if (!saving) onClose();
+        }}
+        aria-hidden="true"
+      />
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
+        className="relative z-10 w-full max-w-lg max-h-[90dvh] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col"
       >
-        <div className="px-6 py-4 border-b border-slate-200 bg-[#F8FBFE] flex items-center justify-between">
-          <div>
-            <h3 className="font-display text-lg font-bold text-[#0B192C]">
-              {isEditing ? `Edit Category` : 'New Service Category'}
+        {/* Pinned Header */}
+        <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 bg-[#F8FBFE] flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="font-display text-lg font-bold text-[#0B192C] leading-tight">
+              {isEditing ? 'Edit Category' : 'New Service Category'}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Appears across the homepage, Service Catalogue filters, and OHIS AI guidance.
+              Appears across the homepage, Service Catalogue, and OHIS guidance.
             </p>
           </div>
           <button
             type="button"
             aria-label="Close category modal"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0B192C]"
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-[#0B192C] shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        {/* Scrollable Form Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-5 space-y-4">
           {error && (
             <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700">
               {error}
@@ -136,7 +156,8 @@ export function CategoryEditorModal({
             />
             {isEditing && initialCategory && name.trim() !== initialCategory.name && (
               <span className="text-[11px] text-[#00668A]">
-                All services currently under &ldquo;{initialCategory.name}&rdquo; will automatically move to the new name.
+                All services currently under &ldquo;{initialCategory.name}&rdquo; will automatically
+                move to the new name.
               </span>
             )}
           </label>
@@ -210,7 +231,8 @@ export function CategoryEditorModal({
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-200 bg-[#F8FBFE] flex justify-end gap-2">
+        {/* Pinned Footer */}
+        <div className="shrink-0 px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-[#F8FBFE] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}

@@ -685,7 +685,7 @@ export function AdminDashboardPage() {
   };
 
   const sidebarContent = (
-    <div className="flex flex-col justify-between h-full p-5 bg-white">
+    <div className="flex flex-col justify-between h-full p-5 bg-[#0B1F3A] text-sky-100">
       <div className="space-y-6">
         {/* Brand Lockup */}
         <div className="flex items-center justify-between px-1.5">
@@ -694,13 +694,13 @@ export function AdminDashboardPage() {
             onClick={() => handleTabSelect('overview')}
             className="flex items-center text-left group min-w-0"
           >
-            <BrandLogo surface="light" size="sm" subtitle="Administration" />
+            <BrandLogo surface="dark" size="sm" subtitle="Administration" />
           </button>
           <button
             type="button"
             aria-label="Close admin sidebar"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+            className="lg:hidden p-1.5 rounded-lg text-sky-200 hover:bg-white/10 hover:text-white"
           >
             <X className="w-5 h-5" />
           </button>
@@ -717,25 +717,25 @@ export function AdminDashboardPage() {
                 onClick={() => handleTabSelect(id)}
                 className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
                   active
-                    ? 'bg-[#0B192C] text-white'
-                    : 'text-slate-600 hover:bg-[#F0F9FF] hover:text-[#0B192C]'
+                    ? 'bg-[#38BDF8] text-[#08172B] shadow-xs'
+                    : 'text-sky-100/85 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon
-                    className={`w-4 h-4 shrink-0 ${active ? 'text-[#38BDF8]' : 'text-slate-400'}`}
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-[#08172B]' : 'text-sky-300/80'}`}
                     aria-hidden="true"
                   />
                   <span className="truncate">{label}</span>
                 </span>
                 {count !== undefined && count > 0 && (
                   <span
-                    className={`text-xs font-mono tabular-nums shrink-0 ${
+                    className={`text-xs font-mono font-bold tabular-nums shrink-0 ${
                       active
-                        ? 'text-[#38BDF8]'
+                        ? 'text-[#08172B]'
                         : urgent
-                        ? 'text-[#D97706]'
-                        : 'text-slate-400'
+                        ? 'text-amber-300'
+                        : 'text-[#7DD3FC]'
                     }`}
                   >
                     {count}
@@ -748,11 +748,11 @@ export function AdminDashboardPage() {
       </div>
 
       {/* Bottom Workspace Links */}
-      <div className="pt-5 border-t border-slate-200 space-y-2">
-        <div className="px-3 py-2.5 rounded-xl bg-[#F8FBFE] border border-slate-200/80 flex items-center justify-between gap-2">
+      <div className="pt-5 border-t border-sky-400/20 space-y-2">
+        <div className="px-3 py-2.5 rounded-xl bg-white/[0.07] border border-sky-400/20 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#0B192C] truncate">{ownerName}</p>
-            <p className="text-[11px] text-[#00668A] font-medium mt-0.5">{ownerRoleLabel}</p>
+            <p className="text-xs font-semibold text-white truncate">{ownerName}</p>
+            <p className="text-[11px] text-[#7DD3FC] font-medium mt-0.5">{ownerRoleLabel}</p>
           </div>
           {clerkConfigured && isSignedIn && (
             <div className="sm:hidden shrink-0">
@@ -766,15 +766,15 @@ export function AdminDashboardPage() {
             setMobileMenuOpen(false);
             enterOwnerCustomerView();
           }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-xs font-semibold text-slate-600 hover:bg-[#F0F9FF] hover:text-[#00668A] transition-colors"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-xs font-semibold text-sky-100/85 hover:bg-white/10 hover:text-white transition-colors"
         >
           <span>My Customer View</span>
-          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+          <ArrowUpRight className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={() => navigate('home')}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-[#0B192C] transition-colors"
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Back to Website</span>
@@ -784,9 +784,9 @@ export function AdminDashboardPage() {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F8FBFE] text-[#0F172A]">
+    <div className="min-h-screen flex bg-[#E2F2FE] text-[#0B1F3A]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 border-r border-slate-200 bg-white sticky top-0 h-[100dvh] overflow-y-auto flex-col">
+      <aside className="hidden lg:flex w-64 shrink-0 border-r border-sky-400/20 bg-[#0B1F3A] sticky top-0 h-[100dvh] overflow-y-auto flex-col">
         {sidebarContent}
       </aside>
 
@@ -794,11 +794,11 @@ export function AdminDashboardPage() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-[#0B192C]/45"
+            className="fixed inset-0 bg-[#08172B]/55 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-72 max-w-[85vw] bg-white h-[100dvh] overflow-y-auto border-r border-slate-200 shadow-2xl">
+          <aside className="relative z-50 w-72 max-w-[85vw] bg-[#0B1F3A] h-[100dvh] overflow-y-auto border-r border-sky-400/20 shadow-2xl">
             {sidebarContent}
           </aside>
         </div>
@@ -807,21 +807,21 @@ export function AdminDashboardPage() {
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar Contract: Breadcrumb on left, max 1-2 single-line primary actions on right */}
-        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-16 bg-[#EDF7FF]/95 backdrop-blur-sm border-b border-sky-300/75 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open admin menu"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-slate-200 text-[#0B192C] shrink-0"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-sky-300/80 bg-[#F4FAFF] text-[#0B1F3A] shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-slate-400 leading-none truncate">
+              <p className="text-[11px] font-medium text-[#33506E] leading-none truncate">
                 OHIS Cyber Space / Admin / {TAB_TITLES[activeTab].title}
               </p>
-              <h1 className="font-display text-base sm:text-lg font-bold text-[#0B192C] leading-tight truncate mt-0.5">
+              <h1 className="font-display text-base sm:text-lg font-bold text-[#0B1F3A] leading-tight truncate mt-0.5">
                 {TAB_TITLES[activeTab].title}
               </h1>
             </div>
@@ -835,7 +835,7 @@ export function AdminDashboardPage() {
                 aria-label={`Admin notifications (${unreadAdminNotificationsCount} unread)`}
                 aria-expanded={notificationsOpen}
                 onClick={() => setNotificationsOpen((prev) => !prev)}
-                className="relative inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-slate-200 bg-white text-slate-600 hover:border-[#00668A] hover:text-[#00668A] transition-colors"
+                className="relative inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-sky-300/80 bg-[#F4FAFF] text-[#33506E] hover:border-[#0369A1] hover:text-[#0369A1] transition-colors"
               >
                 <Bell className="w-4 h-4" aria-hidden="true" />
                 {unreadAdminNotificationsCount > 0 && (
@@ -849,9 +849,9 @@ export function AdminDashboardPage() {
                 <div
                   role="dialog"
                   aria-label="Admin Notifications"
-                  className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 sm:w-[390px] rounded-2xl bg-white border border-slate-200 shadow-[0_24px_54px_-16px_rgba(11,25,44,0.28)] z-50 overflow-hidden"
+                  className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 sm:w-[390px] rounded-2xl bg-[#F4FAFF] border border-sky-300/80 shadow-[0_24px_54px_-16px_rgba(11,31,58,0.28)] z-50 overflow-hidden"
                 >
-                  <div className="px-4 py-3 border-b border-slate-200 bg-[#F8FBFE] flex items-center justify-between gap-2">
+                  <div className="px-4 py-3 border-b border-sky-200 bg-[#E4F3FE] flex items-center justify-between gap-2">
                     <div>
                       <p className="text-sm font-bold text-[#0B192C]">Admin Notifications</p>
                       <p className="text-[11px] text-slate-500">

@@ -23,6 +23,7 @@ import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
 import { calculateClientQuoteEstimate, getServiceDefaults, resolveServiceProposalMode } from '../data/pricing';
 import { formatNaira } from '../data/seed';
+import { resolveDisplayServiceContent } from '../data/serviceContentPresets';
 import type { OrderFile } from '../data/types';
 
 const DRAFT_STORAGE_KEY = 'ohis_request_draft_v1';
@@ -475,16 +476,16 @@ export function RequestSubmissionPage() {
   }[quoteEstimate.proposalMode];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FBFE] text-[#0F172A]">
-      {/* Task Flow Header */}
-      <header className="bg-white border-b border-slate-200/90 sticky top-0 z-30">
+    <div className="min-h-screen flex flex-col bg-[#DFF2FE] text-[#0B1F3A]">
+      {/* Task Flow Header — Deep Blue */}
+      <header className="bg-[#0B1F3A]/95 backdrop-blur-md border-b border-sky-400/20 sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <button
             type="button"
             onClick={() =>
               step === 2 ? setStep(1) : navigate('service-details', { serviceId: activeService.id })
             }
-            className="inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold text-slate-600 hover:text-[#00668A] whitespace-nowrap shrink-0 py-2"
+            className="inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold text-sky-100 hover:text-[#7DD3FC] whitespace-nowrap shrink-0 py-2"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="sm:hidden">{step === 2 ? 'Edit' : 'Back'}</span>
@@ -496,13 +497,13 @@ export function RequestSubmissionPage() {
             onClick={() => navigate('home')}
             className="flex items-center whitespace-nowrap shrink-0 min-w-0 group"
           >
-            <BrandLogo surface="light" size="sm" />
+            <BrandLogo surface="dark" size="sm" />
           </button>
 
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#00668A] whitespace-nowrap shrink-0">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#7DD3FC] whitespace-nowrap shrink-0">
             <span className="tabular-nums">Step {step}/2</span>
-            <span className="hidden md:inline text-slate-400">·</span>
-            <span className="hidden md:inline text-slate-600">
+            <span className="hidden md:inline text-sky-400/50">·</span>
+            <span className="hidden md:inline text-sky-100/85">
               {step === 1 ? 'Configure Request' : 'Review & Submit'}
             </span>
           </div>
@@ -513,13 +514,13 @@ export function RequestSubmissionPage() {
         {/* Heading & Two Convenient Paths */}
         <div className="mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#00668A]">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0369A1]">
               Service Request Workspace
             </p>
-            <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold text-[#0B192C] tracking-tight">
+            <h1 className="mt-1 font-display text-3xl md:text-4xl font-bold text-[#0B1F3A] tracking-tight">
               {step === 1 ? 'Start Your Service Request' : 'Review & Confirm Your Request'}
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 mt-1.5 max-w-2xl">
+            <p className="text-sm sm:text-base text-[#1E3A5F] mt-1.5 max-w-2xl">
               {step === 1
                 ? 'Choose a service directly or describe what you need in ordinary language so OHIS can guide you. No account is required until you confirm final submission.'
                 : 'Double-check your scope, quotation policy, attached files, and revision terms before submitting to OHIS Cyber Space.'}
@@ -530,7 +531,7 @@ export function RequestSubmissionPage() {
             <div
               role="tablist"
               aria-label="Request entry path"
-              className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white border border-slate-200 p-1 w-full sm:w-auto shrink-0"
+              className="grid grid-cols-2 sm:inline-flex rounded-xl bg-[#F2F9FF] border border-sky-300/85 p-1 w-full sm:w-auto shrink-0"
             >
               <button
                 type="button"
@@ -991,22 +992,26 @@ export function RequestSubmissionPage() {
                   )}
 
                   {/* Required Documents Checklist */}
-                  {activeService.requiredDocs.length > 0 && (
-                    <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-4 space-y-2">
-                      <p className="text-xs font-semibold text-[#0B192C] flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
-                        <span>Recommended documents for {activeService.name}</span>
-                      </p>
-                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-600">
-                        {activeService.requiredDocs.map((doc) => (
-                          <li key={doc} className="flex items-start gap-2">
-                            <span className="text-[#00668A] font-bold">·</span>
-                            <span>{doc}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
+                  {(() => {
+                    const docs = resolveDisplayServiceContent(activeService).requiredDocs;
+                    if (docs.length === 0) return null;
+                    return (
+                      <div className="rounded-xl bg-[#F8FAFC] border border-slate-200/80 p-4 space-y-2">
+                        <p className="text-xs font-semibold text-[#0B192C] flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                          <span>Required documents for {activeService.name}</span>
+                        </p>
+                        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-slate-600">
+                          {docs.map((doc) => (
+                            <li key={doc} className="flex items-start gap-2">
+                              <span className="text-[#00668A] font-bold">·</span>
+                              <span>{doc}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })()}
 
                   {/* Project Brief */}
                   <label className="flex flex-col gap-1.5">

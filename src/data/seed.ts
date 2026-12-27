@@ -35,7 +35,8 @@ export const CATEGORY_SUMMARIES: ServiceCategoryItem[] = [
     id: 'cat-school',
     name: 'School & Educational',
     displayTitle: 'School and Educational Services',
-    description: 'Academic formatting, project compilation, citations, and print-ready school submissions.',
+    description:
+      'JAMB, WAEC, NECO, Post-UTME, and NYSC registrations, plus final-year project formatting, citations, and print-ready school submissions.',
     image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=1000&q=80',
     imageAlt: 'Students studying and working together on laptops in a bright workspace',
     iconKey: 'school',

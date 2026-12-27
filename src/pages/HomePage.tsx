@@ -287,8 +287,8 @@ export function HomePage() {
 
   return (
     <PublicLayout>
-      {/* 1. HERO SECTION — Welcoming shared laptop workspace with natural colours & localized readability scrim */}
-      <section className="relative overflow-hidden bg-white border-b border-slate-200/80">
+      {/* 1. HERO SECTION — Welcoming shared laptop workspace with natural colours & Sky Blue readability scrim */}
+      <section className="relative overflow-hidden bg-[#D6EEFE] border-b border-sky-300/75">
         <div className="absolute inset-0 z-0">
           <SafeImage
             src={ASSETS.heroWorkspace}
@@ -296,33 +296,33 @@ export function HomePage() {
             className="w-full h-full object-cover object-[64%_26%] md:object-[72%_center] lg:object-right"
             fallbackLabel="OHIS Cyber Space"
           />
-          {/* Mobile vertical scrim: preserves vibrant photo across upper portion while ensuring crisp copy below */}
+          {/* Mobile vertical sky-blue scrim: preserves vibrant photo across upper portion while ensuring crisp copy below */}
           <div
-            className="md:hidden absolute inset-0 bg-gradient-to-b from-transparent via-white/82 via-[42%] to-white"
+            className="md:hidden absolute inset-0 bg-gradient-to-b from-transparent via-[#DFF2FE]/88 via-[42%] to-[#DFF2FE]"
             aria-hidden="true"
           />
-          {/* Tablet & Desktop localized left scrim: keeps right half in rich natural colour */}
+          {/* Tablet & Desktop localized left sky-blue scrim: keeps right half in rich natural colour */}
           <div
-            className="hidden md:block absolute inset-0 bg-gradient-to-r from-white via-white/90 via-[38%] to-transparent"
+            className="hidden md:block absolute inset-0 bg-gradient-to-r from-[#CFEAFE] via-[#DFF2FE]/92 via-[40%] to-transparent"
             aria-hidden="true"
           />
           <div
-            className="hidden md:block absolute inset-0 bg-gradient-to-t from-white/55 via-transparent to-white/15 lg:from-white/30"
+            className="hidden md:block absolute inset-0 bg-gradient-to-t from-[#DFF2FE]/65 via-transparent to-[#CFEAFE]/20 lg:from-[#DFF2FE]/35"
             aria-hidden="true"
           />
         </div>
 
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-8 pt-40 pb-20 sm:pt-56 sm:pb-28 md:pt-24 md:pb-32 lg:pt-28 lg:pb-36">
           <div className="max-w-xl lg:max-w-2xl space-y-5 sm:space-y-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#00668A]">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0369A1]">
               OHIS Cyber Space · Study. Work. Achieve.
             </p>
 
-            <h1 className="font-display font-bold text-4xl sm:text-5xl md:text-6xl lg:text-[68px] leading-[1.03] tracking-[-0.03em] text-[#0B192C] [text-wrap:balance]">
+            <h1 className="font-display font-bold text-4xl sm:text-5xl md:text-6xl lg:text-[68px] leading-[1.03] tracking-[-0.03em] text-[#0B1F3A] [text-wrap:balance]">
               Your Online Cyber Café.
             </h1>
 
-            <p className="text-sm sm:text-base md:text-lg leading-relaxed text-slate-700 max-w-xl">
+            <p className="text-sm sm:text-base md:text-lg leading-relaxed text-[#1E3A5F] max-w-xl">
               School and exam registrations, professional CVs, academic formatting, graphic design, and dependable tech assistance—handled carefully online from one organised place.
             </p>
 
@@ -330,7 +330,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => navigate('catalogue')}
-                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold whitespace-nowrap shadow-[0_8px_24px_-8px_rgba(0,102,138,0.55)] hover:bg-[#00516E] hover:-translate-y-0.5 transition-all duration-200"
+                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold whitespace-nowrap shadow-[0_10px_26px_-8px_rgba(11,31,58,0.5)] hover:bg-[#0369A1] hover:-translate-y-0.5 transition-all duration-200"
               >
                 <span>Explore Services</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -338,17 +338,17 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={() => navigate('request')}
-                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-[10px] bg-white/95 text-[#0F172A] border border-slate-300/90 text-sm font-semibold whitespace-nowrap hover:border-[#00668A] hover:text-[#00668A] hover:bg-white transition-all duration-200"
+                className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-[10px] bg-[#F2F9FF]/95 text-[#0B1F3A] border border-sky-300 text-sm font-semibold whitespace-nowrap hover:border-[#0B1F3A] hover:bg-[#F7FBFF] transition-all duration-200"
               >
                 <span>Request Assistance</span>
               </button>
             </div>
 
-            <div className="pt-5 border-t border-slate-300/70 flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-2 text-xs sm:text-sm font-medium text-slate-600">
+            <div className="pt-5 border-t border-sky-400/45 flex flex-wrap items-center gap-x-4 sm:gap-x-6 gap-y-2 text-xs sm:text-sm font-medium text-[#1E3A5F]">
               <span className="tabular-nums">80+ Clients Served</span>
-              <span className="text-slate-300" aria-hidden="true">|</span>
+              <span className="text-sky-500/60" aria-hidden="true">|</span>
               <span>Paystack Secured</span>
-              <span className="text-slate-300" aria-hidden="true">|</span>
+              <span className="text-sky-500/60" aria-hidden="true">|</span>
               <span>Real-Time Order Tracking</span>
             </div>
           </div>
@@ -357,12 +357,12 @@ export function HomePage() {
 
       {/* 2. INTEGRATED SERVICE SEARCH — Natural, human, zero "AI" badges */}
       <section className="max-w-5xl mx-auto px-4 sm:px-8 -mt-8 sm:-mt-12 pb-12 sm:pb-16 relative z-20">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-8 shadow-[0_20px_50px_-24px_rgba(11,25,44,0.16)] space-y-5">
+        <div className="bg-[#F2F9FF] border border-sky-300/90 rounded-2xl p-5 sm:p-8 shadow-[0_22px_54px_-24px_rgba(11,31,58,0.24)] space-y-5">
           <div className="space-y-1">
-            <h2 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F172A]">
+            <h2 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-[#0B1F3A]">
               What do you need help with today?
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-[#33506E]">
               Browse the catalogue or describe what you need in plain language so OHIS can match the right service and estimate.
             </p>
           </div>
@@ -371,7 +371,7 @@ export function HomePage() {
             <label className="flex-1 relative flex items-center">
               <span className="sr-only">Search services or describe your task</span>
               <Search
-                className="w-4 h-4 text-slate-400 absolute left-4 pointer-events-none"
+                className="w-4 h-4 text-[#5A7FA3] absolute left-4 pointer-events-none"
                 aria-hidden="true"
               />
               <input
@@ -379,13 +379,13 @@ export function HomePage() {
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder="e.g. I need help registering for JAMB, ATS CV, project formatting..."
-                className="w-full pl-11 pr-4 py-3.5 rounded-[10px] bg-[#F8FAFC] border border-slate-200 text-[#0F172A] placeholder:text-slate-400 text-sm sm:text-base focus:bg-white focus:border-[#00668A] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/30 transition-colors"
+                className="w-full pl-11 pr-4 py-3.5 rounded-[10px] bg-[#E5F4FE] border border-sky-300/80 text-[#0B1F3A] placeholder:text-[#5A7FA3] text-sm sm:text-base focus:bg-[#F7FBFF] focus:border-[#0369A1] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/35 transition-colors"
               />
             </label>
             <div className="flex flex-wrap sm:flex-nowrap gap-2.5 shrink-0">
               <button
                 type="submit"
-                className="flex-1 sm:flex-none inline-flex items-center justify-center px-5 py-3.5 rounded-[10px] bg-[#0B192C] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#00668A] transition-colors duration-200"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center px-5 py-3.5 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#0369A1] transition-colors duration-200"
               >
                 Find Service
               </button>
@@ -397,7 +397,7 @@ export function HomePage() {
                     descriptionPrompt: searchText.trim() || undefined,
                   })
                 }
-                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-[10px] bg-[#F0F9FF] text-[#00668A] border border-sky-200 text-sm font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#00668A] transition-colors duration-200"
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-[10px] bg-[#D4EEFE] text-[#0369A1] border border-sky-300 text-sm font-semibold whitespace-nowrap hover:bg-[#BFE4FC] hover:border-[#0369A1] transition-colors duration-200"
               >
                 <OhisMark className="w-4 h-4" />
                 <span>Ask OHIS</span>
@@ -406,7 +406,7 @@ export function HomePage() {
           </form>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs">
-            <span className="text-slate-400 font-medium">Common requests:</span>
+            <span className="text-[#5A7FA3] font-medium">Common requests:</span>
             {[
               { label: 'Exam & School Registrations', id: 'srv-registrations' },
               { label: 'Professional CV & Resume', id: 'srv-cv' },
@@ -417,7 +417,7 @@ export function HomePage() {
                 key={item.id}
                 type="button"
                 onClick={() => navigate('service-details', { serviceId: item.id })}
-                className="text-slate-600 hover:text-[#00668A] font-medium underline-offset-4 hover:underline transition-colors"
+                className="text-[#1E3A5F] hover:text-[#0369A1] font-medium underline-offset-4 hover:underline transition-colors"
               >
                 {item.label}
               </button>
@@ -431,22 +431,22 @@ export function HomePage() {
 
       {/* 3B. FEATURED SERVICES — Highlighted popular offerings directly from live catalogue */}
       {displayedFeatured.length > 0 && (
-        <section className="bg-[#F8FAFC] border-y border-slate-200/80 py-16 lg:py-20">
+        <section className="bg-[#DFF2FE] border-b border-sky-300/75 py-16 lg:py-20">
           <div className="max-w-7xl mx-auto px-5 sm:px-8 space-y-10">
             <Reveal>
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
                 <div className="max-w-2xl space-y-2">
-                  <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+                  <p className="text-xs font-semibold tracking-[0.16em] text-[#0369A1]">
                     Featured Services
                   </p>
-                  <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B192C] leading-tight [text-wrap:balance]">
+                  <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1F3A] leading-tight [text-wrap:balance]">
                     Most requested digital tasks on OHIS Cyber Space.
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigate('catalogue')}
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#00668A] hover:text-[#0B192C] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0369A1] hover:text-[#0B1F3A] transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>Explore full catalogue</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -459,33 +459,33 @@ export function HomePage() {
                 const mode = resolveServiceProposalMode(svc, 'Standard', 1);
                 return (
                   <Reveal key={svc.id} delayMs={idx * 55} className="flex">
-                    <article className="w-full rounded-2xl bg-white border border-slate-200/90 p-5 sm:p-6 flex flex-col justify-between gap-5 hover:border-[#00668A]/50 hover:shadow-[0_16px_34px_-24px_rgba(11,25,44,0.22)] transition-all duration-200">
+                    <article className="w-full rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-5 sm:p-6 flex flex-col justify-between gap-5 hover:border-[#0369A1] hover:shadow-[0_18px_36px_-24px_rgba(11,31,58,0.28)] transition-all duration-200">
                       <div className="space-y-3.5">
                         <div className="flex items-center justify-between gap-3">
-                          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#F0F9FF] text-[#00668A] border border-sky-200/70">
+                          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
                             <ServiceIcon iconKey={svc.iconKey} className="w-5 h-5" />
                           </span>
-                          <span className="text-xs font-medium text-slate-500 text-right">
+                          <span className="text-xs font-medium text-[#33506E] text-right">
                             {mode}
                           </span>
                         </div>
                         <div className="space-y-1.5">
-                          <h3 className="font-display text-xl font-bold text-[#0B192C] leading-snug">
+                          <h3 className="font-display text-xl font-bold text-[#0B1F3A] leading-snug">
                             {svc.name}
                           </h3>
-                          <p className="text-xs text-slate-500">
+                          <p className="text-xs text-[#4B6B8A]">
                             {svc.category} · {svc.turnaround}
                           </p>
-                          <p className="text-sm leading-relaxed text-slate-600 line-clamp-2 pt-1">
+                          <p className="text-sm leading-relaxed text-[#33506E] line-clamp-2 pt-1">
                             {svc.description}
                           </p>
                         </div>
                       </div>
 
-                      <div className="pt-4 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3">
+                      <div className="pt-4 border-t border-sky-200/80 flex flex-wrap items-end justify-between gap-3">
                         <div>
-                          <p className="text-[11px] font-medium text-slate-400">Starting from</p>
-                          <p className="font-display text-2xl font-bold text-[#0B192C] tabular-nums">
+                          <p className="text-[11px] font-medium text-[#5A7FA3]">Starting from</p>
+                          <p className="font-display text-2xl font-bold text-[#0B1F3A] tabular-nums">
                             {formatNaira(svc.basePrice)}
                           </p>
                         </div>
@@ -493,14 +493,14 @@ export function HomePage() {
                           <button
                             type="button"
                             onClick={() => navigate('service-details', { serviceId: svc.id })}
-                            className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-[#0B192C] hover:bg-slate-100 transition-colors whitespace-nowrap"
+                            className="px-3 py-2 rounded-lg text-xs font-semibold text-[#1E3A5F] hover:text-[#0B1F3A] hover:bg-[#D4EEFE] transition-colors whitespace-nowrap"
                           >
                             Details
                           </button>
                           <button
                             type="button"
                             onClick={() => navigate('request', { serviceId: svc.id })}
-                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#00668A] transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#0369A1] transition-colors whitespace-nowrap"
                           >
                             <span>Request</span>
                             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -516,30 +516,35 @@ export function HomePage() {
         </section>
       )}
 
-      {/* 4. HOW OHIS CYBER SPACE WORKS — Smooth Animated 6-Step Progression (Zero Scroll-Lock) */}
+      {/* 4. HOW OHIS CYBER SPACE WORKS — Deep Blue Architectural 6-Step Showcase (Zero Scroll-Lock) */}
       <section
         id="how-it-works"
         ref={howSectionRef}
-        className="bg-white py-20 lg:py-24 relative"
+        className="bg-gradient-to-b from-[#0B1F3A] via-[#0E2748] to-[#0B1F3A] text-white py-20 lg:py-24 relative overflow-hidden"
       >
-        <div className="w-full max-w-7xl mx-auto px-5 sm:px-8">
+        <div
+          className="pointer-events-none absolute -top-24 right-1/4 w-[460px] h-[460px] rounded-full opacity-20 blur-3xl"
+          style={{ background: 'radial-gradient(circle, #38BDF8 0%, transparent 70%)' }}
+          aria-hidden="true"
+        />
+        <div className="relative z-10 w-full max-w-7xl mx-auto px-5 sm:px-8">
           <Reveal>
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
               <div className="max-w-2xl">
-                <p className="text-xs font-semibold tracking-[0.16em] text-[#00668A]">
+                <p className="text-xs font-semibold tracking-[0.16em] text-[#7DD3FC]">
                   How OHIS Cyber Space Works
                 </p>
-                <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#0F172A] leading-tight [text-wrap:balance]">
+                <h2 className="mt-2 font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
                   Six straightforward steps from request to finished delivery.
                 </h2>
-                <p className="mt-2 text-base text-slate-600">
+                <p className="mt-2 text-base text-sky-100/80">
                   A clear, trackable journey designed so you always know what happens next. Hover or tap any step to inspect the flow.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('how-it-works')}
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#00668A] hover:text-[#0B192C] hover:underline whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#7DD3FC] hover:text-white hover:underline whitespace-nowrap shrink-0"
               >
                 <span>Read full step-by-step guide</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -550,11 +555,11 @@ export function HomePage() {
           <div className="relative">
             {/* Wide Desktop Animated Horizontal Connecting Track */}
             <div
-              className="hidden xl:block absolute top-6 left-[8.333%] right-[8.333%] h-[2px] bg-slate-200 rounded-full overflow-hidden"
+              className="hidden xl:block absolute top-6 left-[8.333%] right-[8.333%] h-[2px] bg-sky-400/25 rounded-full overflow-hidden"
               aria-hidden="true"
             >
               <div
-                className="h-full bg-gradient-to-r from-[#0B192C] via-[#00668A] to-[#38BDF8] origin-left transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                className="h-full bg-gradient-to-r from-[#0284C7] via-[#38BDF8] to-[#BAE6FD] origin-left transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
                 style={{
                   transform: `scaleX(${
                     howInView ? activeHowStep / (JOURNEY_STEPS.length - 1) : 0
@@ -580,16 +585,18 @@ export function HomePage() {
                       setActiveHowStep(index);
                     }}
                     className={`cursor-pointer rounded-2xl p-3.5 sm:p-3 xl:-m-3 flex sm:flex-col items-start xl:items-center xl:text-center gap-4 transition-all duration-300 ${
-                      isCurrent ? 'bg-[#F6FAFD]' : 'hover:bg-slate-50/80'
+                      isCurrent
+                        ? 'bg-white/[0.08] ring-1 ring-sky-400/35'
+                        : 'hover:bg-white/[0.04]'
                     }`}
                   >
                     <div
                       className={`relative z-10 w-12 h-12 rounded-full flex items-center justify-center shrink-0 border-2 transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                         isCurrent
-                          ? 'bg-[#0B192C] border-[#0B192C] text-white scale-110 shadow-[0_10px_24px_-8px_rgba(11,25,44,0.45)]'
+                          ? 'bg-[#38BDF8] border-[#7DD3FC] text-[#08172B] scale-110 shadow-[0_10px_26px_-6px_rgba(56,189,248,0.6)]'
                           : isReached
-                          ? 'bg-[#00668A] border-[#00668A] text-white shadow-[0_6px_16px_-8px_rgba(0,102,138,0.4)]'
-                          : 'bg-white border-slate-300 text-slate-400'
+                          ? 'bg-[#0369A1] border-[#38BDF8] text-white shadow-[0_6px_16px_-8px_rgba(56,189,248,0.45)]'
+                          : 'bg-[#10294C] border-sky-400/35 text-sky-200/70'
                       }`}
                     >
                       <StepIcon className="w-5 h-5" aria-hidden="true" />
@@ -598,19 +605,19 @@ export function HomePage() {
                     <div className="space-y-1.5 pt-0.5 xl:pt-1 min-w-0">
                       <p
                         className={`font-mono text-[11px] font-semibold tracking-wider transition-colors duration-300 ${
-                          isReached ? 'text-[#00668A]' : 'text-slate-400'
+                          isReached ? 'text-[#7DD3FC]' : 'text-sky-300/55'
                         }`}
                       >
                         Step {step.number}
                       </p>
                       <h3
                         className={`font-display text-lg font-bold leading-snug transition-colors duration-300 ${
-                          isReached ? 'text-[#0B192C]' : 'text-slate-500'
+                          isReached ? 'text-white' : 'text-sky-100/75'
                         }`}
                       >
                         {step.title}
                       </h3>
-                      <p className="text-sm leading-relaxed text-slate-600">
+                      <p className="text-sm leading-relaxed text-sky-100/75">
                         {step.description}
                       </p>
                     </div>
@@ -622,37 +629,37 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. WHY CHOOSE OHIS CYBER SPACE? — Minimalist Light-Blue Asymmetric Editorial Section */}
+      {/* 5. WHY CHOOSE OHIS CYBER SPACE? — Rich Sky-Blue Asymmetric Editorial Section */}
       <section
         id="about-ohis"
         ref={whySectionRef}
-        className="relative overflow-hidden bg-gradient-to-br from-[#F0F9FF] via-[#F7FBFF] to-[#E0F2FE]/80 border-t border-sky-200/75 py-20 lg:py-28"
+        className="relative overflow-hidden bg-gradient-to-br from-[#CBE7FD] via-[#DDF1FE] to-[#C2E3FC] border-t border-sky-300/80 py-20 lg:py-28"
       >
         {/* Subtle Ambient Gradient Lighting & Delicate Architectural Arcs */}
         <div
           className="pointer-events-none absolute -top-28 -left-24 w-[460px] h-[460px] rounded-full opacity-55 blur-3xl ohis-ambient-drift"
-          style={{ background: 'radial-gradient(circle, #BAE6FD 0%, transparent 70%)' }}
+          style={{ background: 'radial-gradient(circle, #7DD3FC 0%, transparent 70%)' }}
           aria-hidden="true"
         />
         <div
           className="pointer-events-none absolute -bottom-32 right-0 w-[520px] h-[520px] rounded-full opacity-45 blur-3xl ohis-ambient-drift-reverse"
-          style={{ background: 'radial-gradient(circle, #7DD3FC 0%, transparent 72%)' }}
+          style={{ background: 'radial-gradient(circle, #38BDF8 0%, transparent 72%)' }}
           aria-hidden="true"
         />
         <svg
-          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.38]"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.42]"
           viewBox="0 0 1440 720"
           fill="none"
           preserveAspectRatio="xMidYMid slice"
           aria-hidden="true"
         >
-          <circle cx="1240" cy="140" r="360" stroke="#7DD3FC" strokeWidth="1" strokeOpacity="0.45" />
-          <circle cx="1240" cy="140" r="520" stroke="#BAE6FD" strokeWidth="1" strokeOpacity="0.55" />
+          <circle cx="1240" cy="140" r="360" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.45" />
+          <circle cx="1240" cy="140" r="520" stroke="#7DD3FC" strokeWidth="1" strokeOpacity="0.55" />
           <path
             d="M-80 620C240 460 560 490 880 610C1120 700 1320 650 1520 520"
-            stroke="#7DD3FC"
+            stroke="#38BDF8"
             strokeWidth="1"
-            strokeOpacity="0.35"
+            strokeOpacity="0.38"
           />
         </svg>
 
@@ -663,19 +670,19 @@ export function HomePage() {
               whyVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
             }`}
           >
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#00668A]">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0369A1]">
               Why Choose OHIS Cyber Space?
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-tight text-[#0B192C] leading-[1.08] [text-wrap:balance]">
+            <h2 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-tight text-[#0B1F3A] leading-[1.08] [text-wrap:balance]">
               A calmer, more dependable way to get digital work done.
             </h2>
-            <p className="text-base leading-relaxed text-slate-600 max-w-md pt-1">
+            <p className="text-base leading-relaxed text-[#1E3A5F] max-w-md pt-1">
               OHIS Cyber Space replaces crowded physical cyber cafés and scattered messaging threads with one structured digital workspace—so your documents, quotations, and deadlines stay completely under control.
             </p>
             <button
               type="button"
               onClick={() => navigate('about')}
-              className="pt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#00668A] hover:underline"
+              className="pt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0369A1] hover:text-[#0B1F3A] hover:underline"
             >
               <span>Learn more about OHIS Cyber Space</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -690,18 +697,18 @@ export function HomePage() {
                 <div
                   key={benefit.title}
                   style={{ transitionDelay: `${90 + idx * 85}ms` }}
-                  className={`group pt-6 border-t border-[#BAE6FD]/90 space-y-3.5 transition-[opacity,transform] duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  className={`group pt-6 border-t border-sky-400/50 space-y-3.5 transition-[opacity,transform] duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     whyVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'
                   }`}
                 >
-                  <div className="w-11 h-11 rounded-full bg-[#E0F2FE] text-[#00668A] flex items-center justify-center transition-colors duration-300 group-hover:bg-[#00668A] group-hover:text-white">
+                  <div className="w-11 h-11 rounded-full bg-[#0B1F3A] text-[#38BDF8] flex items-center justify-center transition-colors duration-300 group-hover:bg-[#0369A1] group-hover:text-white">
                     <BenefitIcon className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="space-y-1.5">
-                    <h3 className="font-display text-xl sm:text-[22px] font-bold text-[#0B192C] leading-snug">
+                    <h3 className="font-display text-xl sm:text-[22px] font-bold text-[#0B1F3A] leading-snug">
                       {benefit.title}
                     </h3>
-                    <p className="text-sm sm:text-[15px] leading-relaxed text-slate-600">
+                    <p className="text-sm sm:text-[15px] leading-relaxed text-[#1E3A5F]">
                       {benefit.description}
                     </p>
                   </div>
@@ -712,16 +719,16 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Smooth Luminous Transition Buffer Between Minimalist Editorial & Photographic Showcase */}
+      {/* Smooth Sky-Blue Transition Buffer Between Editorial & Photographic Showcase */}
       <div
-        className="h-10 sm:h-14 bg-gradient-to-b from-[#E0F2FE]/55 via-[#F0F9FF]/60 to-white"
+        className="h-10 sm:h-14 bg-gradient-to-b from-[#C2E3FC] via-[#D6EEFE] to-[#DFF2FE]"
         aria-hidden="true"
       />
 
       {/* 6. YOUR PERSONAL WORKSPACE — Vibrant Natural Photo + Floating OHIS Customer Dashboard Preview */}
       <section
         ref={workspaceSectionRef}
-        className="relative overflow-hidden bg-white md:min-h-[580px] lg:min-h-[640px] flex items-end md:items-center border-b border-sky-100"
+        className="relative overflow-hidden bg-[#DFF2FE] md:min-h-[580px] lg:min-h-[640px] flex items-end md:items-center border-b border-sky-300/75"
       >
         {/* Full-Width Background Photograph with Subtle Scroll Depth Parallax */}
         <div
@@ -737,15 +744,15 @@ export function HomePage() {
           />
         </div>
 
-        {/* Mobile Overlay: Keeps the natural photo vivid across the top ~40%, softly fading into crisp white below */}
+        {/* Mobile Overlay: Keeps the natural photo vivid across the top ~40%, softly fading into Sky Blue below */}
         <div
-          className="md:hidden absolute inset-0 z-[1] bg-gradient-to-b from-transparent via-white/84 via-[40%] to-white"
+          className="md:hidden absolute inset-0 z-[1] bg-gradient-to-b from-transparent via-[#DFF2FE]/86 via-[40%] to-[#DFF2FE]"
           aria-hidden="true"
         />
 
-        {/* Tablet & Desktop Localized Left Scrim: Minimal white fade strictly behind left copy so right photo stays vibrant */}
+        {/* Tablet & Desktop Localized Left Sky-Blue Scrim: keeps right photo vibrant */}
         <div
-          className="hidden md:block absolute inset-0 z-[1] bg-gradient-to-r from-white/95 via-white/82 via-[40%] to-transparent"
+          className="hidden md:block absolute inset-0 z-[1] bg-gradient-to-r from-[#DFF2FE]/96 via-[#DFF2FE]/86 via-[42%] to-transparent"
           aria-hidden="true"
         />
 
@@ -814,18 +821,17 @@ export function HomePage() {
               workspaceVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-5'
             }`}
           >
-            <div className="w-full sm:max-w-[340px] rounded-2xl bg-white/93 backdrop-blur-md border border-sky-200/90 p-4 sm:p-5 shadow-[0_24px_54px_-18px_rgba(11,25,44,0.26)] ohis-gentle-float space-y-3.5">
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            <div className="w-full sm:max-w-[340px] rounded-2xl bg-[#F2F9FF]/95 backdrop-blur-md border border-sky-300/90 p-4 sm:p-5 shadow-[0_24px_54px_-18px_rgba(11,31,58,0.28)] ohis-gentle-float space-y-3.5">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-sky-200/80">
                 <div>
-                  <p className="font-mono text-[11px] font-semibold text-[#00668A]">
+                  <p className="font-mono text-[11px] font-semibold text-[#0369A1]">
                     ORDER #OHIS-1042
                   </p>
-                  <p className="text-xs font-semibold text-[#0B192C]">
+                  <p className="text-xs font-semibold text-[#0B1F3A]">
                     Final-Year Project Compilation
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#00668A] bg-[#E0F2FE] px-2.5 py-1 rounded-full shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0284C7]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0369A1] bg-[#D4EEFE] px-2.5 py-1 rounded-full shrink-0">
                   In Progress
                 </span>
               </div>
@@ -833,27 +839,27 @@ export function HomePage() {
               {/* Order Progress Bar */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-medium text-slate-600">Stage 6 of 10 · Formatting</span>
-                  <span className="font-mono font-semibold text-[#00668A] tabular-nums">60%</span>
+                  <span className="font-medium text-[#33506E]">Stage 6 of 10 · Formatting</span>
+                  <span className="font-mono font-semibold text-[#0369A1] tabular-nums">60%</span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-[#E0F2FE] overflow-hidden">
-                  <div className="h-full w-3/5 rounded-full bg-gradient-to-r from-[#00668A] to-[#38BDF8]" />
+                <div className="h-1.5 w-full rounded-full bg-[#CBE7FD] overflow-hidden">
+                  <div className="h-full w-3/5 rounded-full bg-gradient-to-r from-[#0B1F3A] to-[#38BDF8]" />
                 </div>
               </div>
 
               {/* Quotation, Payment & Deliverable Rows */}
               <div className="space-y-2 pt-0.5 text-xs">
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FAFC] px-3 py-2 border border-slate-100">
-                  <span className="inline-flex items-center gap-2 text-slate-600">
-                    <Receipt className="w-3.5 h-3.5 text-[#00668A]" aria-hidden="true" />
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#E6F4FE] px-3 py-2 border border-sky-200/80">
+                  <span className="inline-flex items-center gap-2 text-[#1E3A5F]">
+                    <Receipt className="w-3.5 h-3.5 text-[#0369A1]" aria-hidden="true" />
                     <span>Quotation Approved</span>
                   </span>
-                  <span className="font-mono font-semibold text-[#0B192C] tabular-nums">
+                  <span className="font-mono font-semibold text-[#0B1F3A] tabular-nums">
                     ₦12,500
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F8FAFC] px-3 py-2 border border-slate-100">
-                  <span className="inline-flex items-center gap-2 text-slate-600">
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-[#E6F4FE] px-3 py-2 border border-sky-200/80">
+                  <span className="inline-flex items-center gap-2 text-[#1E3A5F]">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                     <span>Paystack Receipt</span>
                   </span>
@@ -862,13 +868,13 @@ export function HomePage() {
                 <button
                   type="button"
                   onClick={() => openPortal()}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#F0F9FF] hover:bg-[#E0F2FE] px-3 py-2 border border-sky-200/80 text-[#00668A] font-semibold transition-colors"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#0B1F3A] hover:bg-[#0369A1] px-3 py-2 text-white font-semibold transition-colors"
                 >
                   <span className="inline-flex items-center gap-2 truncate">
-                    <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <FileText className="w-3.5 h-3.5 text-[#7DD3FC] shrink-0" aria-hidden="true" />
                     <span className="truncate">Project_Final.pdf</span>
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#7DD3FC] shrink-0">
                     <Download className="w-3 h-3" aria-hidden="true" />
                     Ready
                   </span>
@@ -879,24 +885,24 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 7. CLIENT FEEDBACK — Dedicated Airy Light-Blue Testimonial Section (No Auto Carousel) */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-[#F0F9FF] via-[#F5FAFF] to-[#EBF7FE]/65 py-20 lg:py-24">
+      {/* 7. CLIENT FEEDBACK — Dedicated Saturated Sky-Blue Testimonial Section */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#CBE7FD] via-[#D8EEFE] to-[#DFF2FE] py-20 lg:py-24">
         <div
           className="pointer-events-none absolute -top-20 right-10 w-[380px] h-[380px] rounded-full opacity-40 blur-3xl"
-          style={{ background: 'radial-gradient(circle, #BAE6FD 0%, transparent 70%)' }}
+          style={{ background: 'radial-gradient(circle, #7DD3FC 0%, transparent 70%)' }}
           aria-hidden="true"
         />
 
         <div className="relative z-10 max-w-7xl mx-auto px-5 sm:px-8 space-y-12">
           <Reveal>
             <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#00668A]">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0369A1]">
                 Client Feedback
               </p>
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#0B192C] leading-tight">
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#0B1F3A] leading-tight">
                 Trusted by students and professionals.
               </h2>
-              <p className="text-base text-slate-600">
+              <p className="text-base text-[#1E3A5F]">
                 Real experiences from customers who get their digital tasks done online.
               </p>
             </div>
@@ -925,29 +931,29 @@ export function HomePage() {
               },
             ].map((t, idx) => (
               <Reveal key={t.name} delayMs={idx * 90} className="flex">
-                <figure className="w-full rounded-2xl bg-white border border-sky-100 border-t-[3px] border-t-[#38BDF8] p-7 sm:p-8 shadow-[0_14px_34px_-22px_rgba(0,102,138,0.18)] hover:shadow-[0_22px_44px_-22px_rgba(0,102,138,0.24)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between gap-7">
+                <figure className="w-full rounded-2xl bg-[#F2F9FF] border border-sky-300/80 border-t-[3px] border-t-[#0B1F3A] p-7 sm:p-8 shadow-[0_14px_34px_-22px_rgba(11,31,58,0.22)] hover:shadow-[0_22px_44px_-22px_rgba(11,31,58,0.3)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between gap-7">
                   <div className="space-y-3">
                     <span
-                      className="block font-display text-5xl leading-none text-[#BAE6FD] select-none -mb-2"
+                      className="block font-display text-5xl leading-none text-[#7DD3FC] select-none -mb-2"
                       aria-hidden="true"
                     >
                       “
                     </span>
-                    <blockquote className="text-sm sm:text-[15px] leading-relaxed text-slate-700">
+                    <blockquote className="text-sm sm:text-[15px] leading-relaxed text-[#1E3A5F]">
                       {t.quote}
                     </blockquote>
                   </div>
 
-                  <figcaption className="pt-5 border-t border-slate-100 flex items-center gap-3.5">
+                  <figcaption className="pt-5 border-t border-sky-200/80 flex items-center gap-3.5">
                     {t.avatar ? (
                       <SafeImage
                         src={t.avatar}
                         alt={t.name}
-                        className="w-11 h-11 rounded-full object-cover shrink-0 border-2 border-[#E0F2FE]"
+                        className="w-11 h-11 rounded-full object-cover shrink-0 border-2 border-[#7DD3FC]"
                         fallbackLabel={t.name.slice(0, 2)}
                       />
                     ) : (
-                      <span className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#E0F2FE] text-[#00668A] text-xs font-bold shrink-0">
+                      <span className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#0B1F3A] text-[#38BDF8] text-xs font-bold shrink-0">
                         {t.name
                           .split(' ')
                           .map((p) => p[0])
@@ -955,8 +961,8 @@ export function HomePage() {
                       </span>
                     )}
                     <div>
-                      <p className="text-sm font-semibold text-[#0B192C]">{t.name}</p>
-                      <p className="text-xs text-slate-500">{t.role}</p>
+                      <p className="text-sm font-semibold text-[#0B1F3A]">{t.name}</p>
+                      <p className="text-xs text-[#4B6B8A]">{t.role}</p>
                     </div>
                   </figcaption>
                 </figure>
@@ -966,27 +972,27 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 8. FREQUENTLY ASKED QUESTIONS — Dedicated Crisp White Asymmetric Split Accordion */}
-      <section id="faq" className="bg-white border-t border-sky-200/70 py-20 lg:py-24">
+      {/* 8. FREQUENTLY ASKED QUESTIONS — Sky-Blue Asymmetric Split Accordion */}
+      <section id="faq" className="bg-[#DFF2FE] border-t border-sky-300/75 py-20 lg:py-24">
         <div className="max-w-7xl mx-auto px-5 sm:px-8">
           <Reveal>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
               {/* Left Column — Anchored Header & Support Link */}
               <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-28">
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#00668A]">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#0369A1]">
                   Frequently Asked Questions
                 </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B192C] leading-tight">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0B1F3A] leading-tight">
                   Clear answers before you start.
                 </h2>
-                <p className="text-sm sm:text-base leading-relaxed text-slate-600">
+                <p className="text-sm sm:text-base leading-relaxed text-[#33506E]">
                   Have a specific request not listed here? Start a message directly inside the portal and our team will guide you.
                 </p>
                 <div className="pt-1">
                   <button
                     type="button"
                     onClick={() => openContactSupport({ topic: 'General Service Enquiry' })}
-                    className="inline-flex items-center gap-2 text-sm font-semibold text-[#00668A] hover:text-[#0B192C] transition-colors group"
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-[#0369A1] hover:text-[#0B1F3A] transition-colors group"
                   >
                     <MessageSquare className="w-4 h-4" aria-hidden="true" />
                     <span>Contact Support</span>
@@ -998,7 +1004,7 @@ export function HomePage() {
                 </div>
               </div>
 
-              {/* Right Column — Interactive Accordion with Distinct Light-Blue Active Highlight */}
+              {/* Right Column — Interactive Accordion with Distinct Sky-Blue Active Highlight */}
               <div className="lg:col-span-8 space-y-3.5">
                 {FAQS.map((item, idx) => {
                   const isOpen = openFaq === idx;
@@ -1007,8 +1013,8 @@ export function HomePage() {
                       key={item.q}
                       className={`rounded-xl border transition-all duration-300 ${
                         isOpen
-                          ? 'bg-[#F4F9FD] border-[#7DD3FC] shadow-[0_10px_28px_-20px_rgba(0,102,138,0.22)]'
-                          : 'bg-white border-slate-200/90 hover:border-slate-300 hover:bg-[#FAFBFD]'
+                          ? 'bg-[#CBE7FD] border-[#0369A1] shadow-[0_12px_28px_-20px_rgba(11,31,58,0.26)]'
+                          : 'bg-[#F2F9FF] border-sky-300/80 hover:border-[#0369A1]/60 hover:bg-[#EBF6FF]'
                       }`}
                     >
                       <button
@@ -1019,7 +1025,7 @@ export function HomePage() {
                       >
                         <span
                           className={`font-display text-lg sm:text-xl font-bold leading-snug transition-colors ${
-                            isOpen ? 'text-[#00668A]' : 'text-[#0B192C]'
+                            isOpen ? 'text-[#0B1F3A]' : 'text-[#0B1F3A]'
                           }`}
                         >
                           {item.q}
@@ -1027,8 +1033,8 @@ export function HomePage() {
                         <span
                           className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors duration-300 ${
                             isOpen
-                              ? 'bg-[#00668A] text-white'
-                              : 'bg-[#F0F9FF] text-[#00668A]'
+                              ? 'bg-[#0B1F3A] text-[#38BDF8]'
+                              : 'bg-[#D4EEFE] text-[#0369A1]'
                           }`}
                           aria-hidden="true"
                         >
@@ -1045,7 +1051,7 @@ export function HomePage() {
                         }`}
                       >
                         <div className="overflow-hidden">
-                          <p className="px-5 sm:px-6 pb-5 pr-10 text-sm sm:text-base leading-relaxed text-slate-700">
+                          <p className="px-5 sm:px-6 pb-5 pr-10 text-sm sm:text-base leading-relaxed text-[#1E3A5F]">
                             {item.a}
                           </p>
                         </div>
