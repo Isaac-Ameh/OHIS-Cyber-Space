@@ -10,6 +10,8 @@ import {
   FolderPlus,
   Layers,
   Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   SlidersHorizontal,
@@ -88,6 +90,7 @@ export function CatalogueStudio({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [categoriesRailOpen, setCategoriesRailOpen] = useState<boolean>(true);
 
   // Quick-Add Category state (left rail)
   const [quickCatName, setQuickCatName] = useState('');
@@ -358,297 +361,357 @@ export function CatalogueStudio({
       )}
 
       {/* Master-Detail Category-First Studio */}
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-5 items-start">
-        {/* LEFT RAIL: CATEGORY DIRECTORY (280px on Desktop) */}
-        <aside className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
-          <div className="px-4 py-3.5 border-b border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-base font-bold text-[#0B192C]">
-                Categories ({sortedCategories.length})
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Select a category to manage its services
-              </p>
-            </div>
-            {isOwner && (
-              <button
-                type="button"
-                title="Create category with cover image & icon"
-                onClick={() => onEditCategoryModal(null)}
-                className="p-1.5 rounded-lg border border-slate-200 bg-white text-[#00668A] hover:border-[#00668A]"
-              >
-                <FolderPlus className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {/* Quick-Add Category Inline Bar (Owner-only) */}
-          {isOwner && (
-            <form
-              onSubmit={(e) => void handleQuickAddCategory(e)}
-              className="p-3 border-b border-slate-200 flex items-center gap-1.5 bg-white"
-            >
-              <input
-                type="text"
-                value={quickCatName}
-                onChange={(e) => setQuickCatName(e.target.value)}
-                placeholder="Quick add category..."
-                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#0B192C] placeholder:text-slate-400 focus:border-[#00668A] focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={addingCat || quickCatName.trim().length < 2}
-                aria-label="Add category"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#00668A] text-white hover:bg-[#00516E] disabled:opacity-45 shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </form>
-          )}
-
-          {/* Mobile Compact Dropdown Selector */}
-          <div className="p-3 border-b border-slate-100 lg:hidden">
-            <select
-              aria-label="Select category"
-              value={effectiveCategoryName}
-              onChange={(e) => setSelectedCategoryName(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B192C]"
-            >
-              <option value="All Categories">All Categories ({services.length})</option>
-              {sortedCategories.map((cat) => (
-                <option key={cat.id} value={cat.name}>
-                  {cat.name} ({serviceCountsByCategory.get(cat.name) ?? 0})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Desktop Category List */}
-          <div className="hidden lg:flex flex-col divide-y divide-slate-100 max-h-[68vh] overflow-y-auto">
-            <button
-              type="button"
-              onClick={() => setSelectedCategoryName('All Categories')}
-              className={`px-4 py-3 text-left flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
-                effectiveCategoryName === 'All Categories'
-                  ? 'bg-[#0B192C] text-white'
-                  : 'text-slate-700 hover:bg-[#F8FAFC]'
-              }`}
-            >
-              <span>All Categories</span>
-              <span
-                className={`font-mono text-[11px] tabular-nums ${
-                  effectiveCategoryName === 'All Categories' ? 'text-[#38BDF8]' : 'text-slate-400'
-                }`}
-              >
-                {services.length}
-              </span>
-            </button>
-
-            {sortedCategories.map((cat, idx) => {
-              const count = serviceCountsByCategory.get(cat.name) ?? 0;
-              const isSelected = effectiveCategoryName === cat.name;
-              const isHidden = cat.isActive === false;
-              return (
-                <div
-                  key={cat.id}
-                  className={`group px-3 py-2.5 flex items-center gap-2 transition-colors ${
-                    isSelected ? 'bg-[#F0F9FF]' : 'hover:bg-[#F8FAFC]'
-                  }`}
-                >
+      <div
+        className={`grid grid-cols-1 gap-5 items-start ${
+          categoriesRailOpen ? 'xl:grid-cols-[260px_minmax(0,1fr)]' : ''
+        }`}
+      >
+        {/* LEFT RAIL: COLLAPSIBLE CATEGORY DIRECTORY */}
+        {categoriesRailOpen && (
+          <aside className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
+            <div className="px-4 py-3.5 border-b border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-bold text-[#0B192C]">
+                  Categories ({sortedCategories.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Select a category to manage its services
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {isOwner && (
                   <button
                     type="button"
-                    onClick={() => setSelectedCategoryName(cat.name)}
-                    className="flex-1 min-w-0 text-left flex items-center gap-2.5 py-0.5"
+                    title="Create category with cover image & icon"
+                    onClick={() => onEditCategoryModal(null)}
+                    className="p-1.5 rounded-lg border border-slate-200 bg-white text-[#00668A] hover:border-[#00668A]"
                   >
-                    {cat.image ? (
-                      <img
-                        src={cat.image}
-                        alt={cat.name}
-                        referrerPolicy="no-referrer"
-                        className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200 bg-white"
-                      />
-                    ) : (
-                      <span
-                        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
-                          isSelected
-                            ? 'bg-[#00668A] text-white'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        <ServiceIcon iconKey={cat.iconKey} className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p
-                        className={`text-xs font-semibold truncate ${
-                          isSelected ? 'text-[#0B192C]' : 'text-slate-700'
-                        }`}
-                      >
-                        {cat.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">
-                        {count} {count === 1 ? 'service' : 'services'}
-                        {isHidden ? ' · Hidden' : ''}
-                      </p>
-                    </div>
+                    <FolderPlus className="w-4 h-4" />
                   </button>
+                )}
+                <button
+                  type="button"
+                  title="Collapse categories panel"
+                  aria-label="Collapse categories panel"
+                  onClick={() => setCategoriesRailOpen(false)}
+                  className="hidden xl:inline-flex p-1.5 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-[#0B192C] hover:border-slate-300"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
-                  {isOwner && (
-                    <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 shrink-0">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        aria-label={`Move ${cat.name} up`}
-                        onClick={() => void handleMoveCategory(idx, -1)}
-                        className="p-1 rounded text-slate-400 hover:text-[#0B192C] disabled:opacity-25"
-                      >
-                        <ArrowUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === sortedCategories.length - 1}
-                        aria-label={`Move ${cat.name} down`}
-                        onClick={() => void handleMoveCategory(idx, 1)}
-                        className="p-1 rounded text-slate-400 hover:text-[#0B192C] disabled:opacity-25"
-                      >
-                        <ArrowDown className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Edit ${cat.name}`}
-                        onClick={() => onEditCategoryModal(cat)}
-                        className="p-1 rounded text-slate-400 hover:text-[#00668A]"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Delete ${cat.name}`}
-                        onClick={() => openDeleteCategoryDialog(cat)}
-                        className="p-1 rounded text-slate-400 hover:text-red-600"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </aside>
+            {/* Quick-Add Category Inline Bar (Owner-only) */}
+            {isOwner && (
+              <form
+                onSubmit={(e) => void handleQuickAddCategory(e)}
+                className="p-3 border-b border-slate-200 flex items-center gap-1.5 bg-white"
+              >
+                <input
+                  type="text"
+                  value={quickCatName}
+                  onChange={(e) => setQuickCatName(e.target.value)}
+                  placeholder="Quick add category..."
+                  className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 bg-[#F8FAFC] focus:bg-white text-xs text-[#0B192C] placeholder:text-slate-400 focus:border-[#00668A] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={addingCat || quickCatName.trim().length < 2}
+                  aria-label="Add category"
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#00668A] text-white hover:bg-[#00516E] disabled:opacity-45 shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </form>
+            )}
+
+            {/* Mobile & Laptop Compact Category Selector (< xl) */}
+            <div className="p-3 border-b border-slate-100 xl:hidden">
+              <select
+                aria-label="Select category"
+                value={effectiveCategoryName}
+                onChange={(e) => setSelectedCategoryName(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#0B192C]"
+              >
+                <option value="All Categories">All Categories ({services.length})</option>
+                {sortedCategories.map((cat) => (
+                  <option key={cat.id} value={cat.name}>
+                    {cat.name} ({serviceCountsByCategory.get(cat.name) ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Wide Desktop Category List (xl+) */}
+            <div className="hidden xl:flex flex-col divide-y divide-slate-100 max-h-[68vh] overflow-y-auto">
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryName('All Categories')}
+                className={`px-4 py-3 text-left flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
+                  effectiveCategoryName === 'All Categories'
+                    ? 'bg-[#0B192C] text-white'
+                    : 'text-slate-700 hover:bg-[#F8FAFC]'
+                }`}
+              >
+                <span>All Categories</span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    effectiveCategoryName === 'All Categories' ? 'text-[#38BDF8]' : 'text-slate-400'
+                  }`}
+                >
+                  {services.length}
+                </span>
+              </button>
+
+              {sortedCategories.map((cat, idx) => {
+                const count = serviceCountsByCategory.get(cat.name) ?? 0;
+                const isSelected = effectiveCategoryName === cat.name;
+                const isHidden = cat.isActive === false;
+                return (
+                  <div
+                    key={cat.id}
+                    className={`group px-3 py-2.5 flex items-center gap-2 transition-colors ${
+                      isSelected ? 'bg-[#F0F9FF]' : 'hover:bg-[#F8FAFC]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategoryName(cat.name)}
+                      className="flex-1 min-w-0 text-left flex items-center gap-2.5 py-0.5"
+                    >
+                      {cat.image ? (
+                        <img
+                          src={cat.image}
+                          alt={cat.name}
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200 bg-white"
+                        />
+                      ) : (
+                        <span
+                          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
+                            isSelected
+                              ? 'bg-[#00668A] text-white'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          <ServiceIcon iconKey={cat.iconKey} className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-xs font-semibold truncate ${
+                            isSelected ? 'text-[#0B192C]' : 'text-slate-700'
+                          }`}
+                        >
+                          {cat.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                          {count} {count === 1 ? 'service' : 'services'}
+                          {isHidden ? ' · Hidden' : ''}
+                        </p>
+                      </div>
+                    </button>
+
+                    {isOwner && (
+                      <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          aria-label={`Move ${cat.name} up`}
+                          onClick={() => void handleMoveCategory(idx, -1)}
+                          className="p-1 rounded text-slate-400 hover:text-[#0B192C] disabled:opacity-25"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === sortedCategories.length - 1}
+                          aria-label={`Move ${cat.name} down`}
+                          onClick={() => void handleMoveCategory(idx, 1)}
+                          className="p-1 rounded text-slate-400 hover:text-[#0B192C] disabled:opacity-25"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${cat.name}`}
+                          onClick={() => onEditCategoryModal(cat)}
+                          className="p-1 rounded text-slate-400 hover:text-[#00668A]"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${cat.name}`}
+                          onClick={() => openDeleteCategoryDialog(cat)}
+                          className="p-1 rounded text-slate-400 hover:text-red-600"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        )}
 
         {/* RIGHT WORKSPACE: ACTIVE CATEGORY HEADER, QUICK-ADD SERVICE & PRICING TABLE */}
         <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col min-w-0">
-          {/* Category Workspace Header */}
-          <div className="px-5 py-4 border-b border-slate-200 bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="font-display text-lg font-bold text-[#0B192C] truncate">
-                  {activeCategoryObj ? activeCategoryObj.name : 'All Categories'}
-                </h2>
-                <span className="text-xs font-mono tabular-nums text-slate-500">
-                  · {filteredServices.length}{' '}
-                  {filteredServices.length === 1 ? 'service' : 'services'}
-                </span>
-                {activeCategoryObj?.isActive === false && (
-                  <span className="text-xs font-medium text-amber-700">· Hidden</span>
-                )}
+          {/* Compact Category Strip shown when Categories Rail is collapsed */}
+          {!categoriesRailOpen && (
+            <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <button
+                  type="button"
+                  onClick={() => setCategoriesRailOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] shrink-0"
+                >
+                  <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Show Categories ({sortedCategories.length})</span>
+                </button>
+                <select
+                  aria-label="Switch category"
+                  value={effectiveCategoryName}
+                  onChange={(e) => setSelectedCategoryName(e.target.value)}
+                  className="min-w-0 max-w-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] text-xs font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                >
+                  <option value="All Categories">All Categories ({services.length})</option>
+                  {sortedCategories.map((cat) => (
+                    <option key={cat.id} value={cat.name}>
+                      {cat.name} ({serviceCountsByCategory.get(cat.name) ?? 0})
+                    </option>
+                  ))}
+                </select>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5 truncate">
-                {activeCategoryObj
-                  ? activeCategoryObj.description
-                  : 'Browse or search every service across all categories. Price updates sync immediately to checkout and OHIS AI.'}
-              </p>
-              {activeCategoryObj?.pricingDefaults && (
-                <p className="text-[11px] font-medium text-[#00668A] mt-1 tabular-nums">
-                  Category Rules: {activeCategoryObj.pricingDefaults.quoteMode} · Base{' '}
-                  {formatNaira(activeCategoryObj.pricingDefaults.basePrice)}
-                  {activeCategoryObj.pricingDefaults.expressFee > 0
-                    ? ` · Express +${formatNaira(activeCategoryObj.pricingDefaults.expressFee)}`
-                    : ''}
-                  {activeCategoryObj.pricingDefaults.perPagePrice > 0
-                    ? ` · +${formatNaira(activeCategoryObj.pricingDefaults.perPagePrice)}/pg`
-                    : ''}
-                  {activeCategoryObj.pricingDefaults.allowDeposit
-                    ? ` · ${activeCategoryObj.pricingDefaults.depositPercent}% Deposit`
-                    : ''}
-                </p>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => onEditCategoryModal(null)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#00668A] hover:border-[#00668A] shrink-0"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>New Category</span>
+                </button>
               )}
             </div>
+          )}
 
-            {isOwner && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {activeCategoryObj && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onEditCategoryModal(activeCategoryObj)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Category &amp; Pricing Rules</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openDeleteCategoryDialog(activeCategoryObj)}
-                      aria-label={`Delete ${activeCategoryObj.name}`}
-                      className="lg:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-red-600 hover:border-red-300"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </>
+          {/* Category Workspace Header */}
+          <div className="px-4 sm:px-5 py-4 border-b border-slate-200 bg-[#F8FAFC] flex flex-col gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <h2 className="font-display text-lg font-bold text-[#0B192C]">
+                    {activeCategoryObj ? activeCategoryObj.name : 'All Categories'}
+                  </h2>
+                  <span className="text-xs font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                    · {filteredServices.length}{' '}
+                    {filteredServices.length === 1 ? 'service' : 'services'}
+                  </span>
+                  {activeCategoryObj?.isActive === false && (
+                    <span className="text-xs font-medium text-amber-700 whitespace-nowrap">
+                      · Hidden
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                  {activeCategoryObj
+                    ? activeCategoryObj.description
+                    : 'Browse or search every service across all categories. Price updates sync immediately to checkout and OHIS AI.'}
+                </p>
+                {activeCategoryObj?.pricingDefaults && (
+                  <p className="text-[11px] font-medium text-[#00668A] mt-1 tabular-nums">
+                    Category Rules: {activeCategoryObj.pricingDefaults.quoteMode} · Base{' '}
+                    {formatNaira(activeCategoryObj.pricingDefaults.basePrice)}
+                    {activeCategoryObj.pricingDefaults.expressFee > 0
+                      ? ` · Express +${formatNaira(activeCategoryObj.pricingDefaults.expressFee)}`
+                      : ''}
+                    {activeCategoryObj.pricingDefaults.perPagePrice > 0
+                      ? ` · +${formatNaira(activeCategoryObj.pricingDefaults.perPagePrice)}/pg`
+                      : ''}
+                    {activeCategoryObj.pricingDefaults.allowDeposit
+                      ? ` · ${activeCategoryObj.pricingDefaults.depositPercent}% Deposit`
+                      : ''}
+                  </p>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenBulkImport(
-                      activeCategoryObj?.name ?? sortedCategories[0]?.name
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
-                >
-                  <Upload className="w-3.5 h-3.5 text-[#00668A]" aria-hidden="true" />
-                  <span>Bulk Import</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenServiceModal(
-                      null,
-                      activeCategoryObj?.name ?? sortedCategories[0]?.name
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] whitespace-nowrap"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Full Service &amp; Tiers</span>
-                </button>
               </div>
-            )}
+
+              {isOwner && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {activeCategoryObj && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onEditCategoryModal(activeCategoryObj)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Category &amp; Pricing Rules</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDeleteCategoryDialog(activeCategoryObj)}
+                        aria-label={`Delete ${activeCategoryObj.name}`}
+                        className="xl:hidden inline-flex items-center gap-1 px-2.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-red-600 hover:border-red-300"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenBulkImport(
+                        activeCategoryObj?.name ?? sortedCategories[0]?.name
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#00668A]" aria-hidden="true" />
+                    <span>Bulk Import</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenServiceModal(
+                        null,
+                        activeCategoryObj?.name ?? sortedCategories[0]?.name
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] whitespace-nowrap"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Full Service &amp; Tiers</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Pinned Quick-Add Service Bar (Owner-only) */}
           {isOwner && (
             <form
               onSubmit={(e) => void handleQuickAddService(e)}
-              className="px-5 py-3.5 border-b border-slate-200 bg-[#F0F9FF]/60 space-y-2.5"
+              className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-[#F0F9FF]/60 space-y-2.5"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[#0B192C]">
                   Quick-add service{' '}
                   {activeCategoryObj ? `into ${activeCategoryObj.name}` : 'to catalogue'}
                 </p>
-                <span className="text-[11px] text-slate-500 hidden sm:inline">
-                  Press Enter to attach instantly · click Edit on any row to add tiers &amp; add-ons
+                <span className="text-[11px] text-slate-500 hidden md:inline">
+                  Press Enter to attach instantly · click Edit on any row to add photos, tiers &amp; add-ons
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 xl:grid-cols-12 gap-2.5">
                 {effectiveCategoryName === 'All Categories' && (
                   <select
                     aria-label="Category for new service"
                     value={quickSrvCategoryOverride}
                     onChange={(e) => setQuickSrvCategoryOverride(e.target.value)}
-                    className="sm:col-span-3 px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                    className="sm:col-span-2 md:col-span-3 xl:col-span-3 px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
                   >
                     {sortedCategories.map((c) => (
                       <option key={c.id} value={c.name}>
@@ -664,7 +727,9 @@ export function CatalogueStudio({
                   onChange={(e) => setQuickSrvName(e.target.value)}
                   placeholder="Service name (e.g. NIN Slip Reprint)"
                   className={`${
-                    effectiveCategoryName === 'All Categories' ? 'sm:col-span-3' : 'sm:col-span-4'
+                    effectiveCategoryName === 'All Categories'
+                      ? 'sm:col-span-2 md:col-span-3 xl:col-span-3'
+                      : 'sm:col-span-2 md:col-span-6 xl:col-span-4'
                   } px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs text-[#0B192C] placeholder:text-slate-400 focus:border-[#00668A] focus:outline-none`}
                 />
                 <input
@@ -675,13 +740,13 @@ export function CatalogueStudio({
                   value={quickSrvPrice}
                   onChange={(e) => setQuickSrvPrice(e.target.value)}
                   placeholder="Price (₦)"
-                  className="sm:col-span-2 px-3 py-2 rounded-[10px] border border-slate-300 bg-white font-mono text-xs tabular-nums text-[#0B192C] placeholder:text-slate-400 focus:border-[#00668A] focus:outline-none"
+                  className="md:col-span-2 xl:col-span-2 px-3 py-2 rounded-[10px] border border-slate-300 bg-white font-mono text-xs tabular-nums text-[#0B192C] placeholder:text-slate-400 focus:border-[#00668A] focus:outline-none"
                 />
                 <select
                   aria-label="Pricing mode"
                   value={quickSrvMode}
                   onChange={(e) => setQuickSrvMode(e.target.value as QuoteMode)}
-                  className="sm:col-span-2 px-2.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                  className="md:col-span-2 xl:col-span-2 px-2.5 py-2 rounded-[10px] border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
                 >
                   <option value="Automatic">Fixed / Auto</option>
                   <option value="Per-Page">Per-Page</option>
@@ -693,7 +758,9 @@ export function CatalogueStudio({
                   onChange={(e) => setQuickSrvTurnaround(e.target.value)}
                   placeholder="Turnaround"
                   className={`${
-                    effectiveCategoryName === 'All Categories' ? 'sm:col-span-1' : 'sm:col-span-2'
+                    effectiveCategoryName === 'All Categories'
+                      ? 'md:col-span-1 xl:col-span-1'
+                      : 'md:col-span-1 xl:col-span-2'
                   } px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs text-[#0B192C] placeholder:text-slate-400 focus:border-[#00668A] focus:outline-none`}
                 />
                 <button
@@ -704,7 +771,9 @@ export function CatalogueStudio({
                     Number(quickSrvPrice) < 100
                   }
                   className={`${
-                    effectiveCategoryName === 'All Categories' ? 'sm:col-span-1' : 'sm:col-span-2'
+                    effectiveCategoryName === 'All Categories'
+                      ? 'sm:col-span-2 md:col-span-1 xl:col-span-1'
+                      : 'sm:col-span-2 md:col-span-1 xl:col-span-2'
                   } inline-flex items-center justify-center gap-1 px-3 py-2 rounded-[10px] bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#00668A] disabled:opacity-45 whitespace-nowrap`}
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -811,7 +880,110 @@ export function CatalogueStudio({
                 )}
               </div>
             ) : (
-              <table className="w-full text-left border-collapse">
+              <>
+                {/* Mobile Card List (< md) */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {filteredServices.map((srv) => {
+                    const isActive = srv.isActive !== false;
+                    const tiers = srv.pricingTiers ?? [];
+                    const tierMin =
+                      tiers.length > 0 ? Math.min(...tiers.map((t) => t.price)) : null;
+                    const tierMax =
+                      tiers.length > 0 ? Math.max(...tiers.map((t) => t.price)) : null;
+                    return (
+                      <div
+                        key={srv.id}
+                        className={`p-4 space-y-3 ${!isActive ? 'opacity-60' : ''}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {srv.imageUrl ? (
+                            <img
+                              src={srv.imageUrl}
+                              alt={srv.name}
+                              referrerPolicy="no-referrer"
+                              className="w-11 h-11 rounded-lg object-cover shrink-0 border border-slate-200 bg-white"
+                            />
+                          ) : (
+                            <span className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-slate-100 text-slate-500 shrink-0 border border-slate-200/80">
+                              <ServiceIcon iconKey={srv.iconKey} className="w-4 h-4" />
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-[#0B192C] text-sm leading-snug">
+                              {srv.name}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {srv.shortSubtitle} · {srv.turnaround}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1.5 text-xs">
+                              <span className="font-mono font-bold text-[#00668A] tabular-nums">
+                                {tiers.length > 0 && tierMin !== null && tierMax !== null
+                                  ? tierMin === tierMax
+                                    ? formatNaira(tierMin)
+                                    : `${formatNaira(tierMin)} – ${formatNaira(tierMax)}`
+                                  : srv.quoteMode === 'Owner Quote'
+                                  ? `From ${formatNaira(srv.basePrice)}`
+                                  : formatNaira(srv.basePrice)}
+                              </span>
+                              <span className="text-slate-300" aria-hidden="true">·</span>
+                              <span
+                                className={`font-semibold ${
+                                  isActive ? 'text-[#15803D]' : 'text-[#B45309]'
+                                }`}
+                              >
+                                {isActive ? 'Active' : 'Paused'}
+                              </span>
+                              <span className="text-slate-300" aria-hidden="true">·</span>
+                              <span className="text-slate-500">{srv.quoteMode}</span>
+                            </div>
+                          </div>
+                        </div>
+                        {isOwner && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => onOpenServiceModal(srv, srv.category)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#0B192C] hover:border-[#00668A] hover:text-[#00668A]"
+                            >
+                              Edit Service
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onDuplicateService(srv)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Copy</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onToggleServiceActive(srv.id, !isActive)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600"
+                            >
+                              {isActive ? (
+                                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              <span>{isActive ? 'Pause' : 'Activate'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteService(srv.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop & Tablet Table (md+) */}
+                <table className="hidden md:table w-full min-w-[680px] text-left border-collapse">
                 <thead className="bg-[#F8FAFC] border-b border-slate-200">
                   <tr>
                     <th className="px-5 py-2.5 text-xs font-semibold text-slate-500 whitespace-nowrap">
@@ -1032,6 +1204,7 @@ export function CatalogueStudio({
                   })}
                 </tbody>
               </table>
+              </>
             )}
           </div>
         </section>

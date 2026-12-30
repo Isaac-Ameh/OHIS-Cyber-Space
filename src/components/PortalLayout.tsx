@@ -10,6 +10,8 @@ import {
   Mail,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Phone,
   Plus,
   Receipt,
@@ -45,6 +47,25 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
   } = useApp();
   const { clerkConfigured, isSignedIn, user } = useAppAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('ohis_portal_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('ohis_portal_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const displayName =
     currentUserProfile?.fullName ||
@@ -82,25 +103,51 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
     setDrawerOpen(false);
   };
 
-  const sidebarContent = (
-    <div className="flex flex-col justify-between h-full p-5 bg-[#0B1F3A] text-sky-100">
+  const renderSidebarContent = (collapsed: boolean) => (
+    <div
+      className={`flex flex-col justify-between h-full bg-[#0B1F3A] text-sky-100 ${
+        collapsed ? 'px-2.5 py-5' : 'p-5'
+      }`}
+    >
       <div className="flex flex-col gap-6">
-        <div className="flex items-center justify-between px-2">
+        <div
+          className={`flex items-center ${
+            collapsed ? 'justify-center' : 'justify-between px-2'
+          } gap-2`}
+        >
           <button
             type="button"
+            title="OHIS Cyber Space Customer Portal"
             onClick={() => handleNav('home')}
             className="flex items-center text-left group min-w-0"
           >
-            <BrandLogo surface="dark" size="sm" subtitle="Customer Portal" />
+            {collapsed ? (
+              <BrandLogo surface="dark" size="sm" compact />
+            ) : (
+              <BrandLogo surface="dark" size="sm" subtitle="Customer Portal" />
+            )}
           </button>
-          <button
-            type="button"
-            aria-label="Close navigation menu"
-            onClick={() => setDrawerOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-sky-200 hover:bg-white/10 hover:text-white"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {!collapsed && (
+            <>
+              <button
+                type="button"
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                onClick={toggleSidebarCollapsed}
+                className="hidden lg:inline-flex p-1.5 rounded-lg text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors shrink-0"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Close navigation menu"
+                onClick={() => setDrawerOpen(false)}
+                className="lg:hidden p-1.5 rounded-lg text-sky-200 hover:bg-white/10 hover:text-white shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </>
+          )}
         </div>
 
         <nav aria-label="Portal Navigation" className="flex flex-col gap-1">
@@ -110,32 +157,50 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
               <button
                 key={r}
                 type="button"
+                title={collapsed ? `${label}${count ? ` (${count})` : ''}` : undefined}
+                aria-label={collapsed ? label : undefined}
                 onClick={() => handleNav(r)}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
+                className={`relative w-full flex items-center ${
+                  collapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-3 px-3 py-2.5'
+                } rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-[#38BDF8] text-[#08172B] shadow-xs'
                     : 'text-sky-100/85 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-3">
+                <span className="flex items-center gap-3 min-w-0">
                   <Icon
                     className={`w-4 h-4 shrink-0 ${active ? 'text-[#08172B]' : 'text-sky-300/80'}`}
                     aria-hidden="true"
                   />
-                  <span>{label}</span>
+                  {!collapsed && <span className="truncate">{label}</span>}
                 </span>
                 {count !== undefined && count > 0 && (
-                  <span
-                    className={`text-xs font-bold tabular-nums ${
-                      active
-                        ? 'text-[#08172B]'
-                        : r === 'quotations'
-                        ? 'text-amber-300'
-                        : 'text-[#7DD3FC]'
-                    }`}
-                  >
-                    {count}
-                  </span>
+                  collapsed ? (
+                    <span
+                      className={`absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold tabular-nums flex items-center justify-center ${
+                        active
+                          ? 'bg-[#08172B] text-[#38BDF8]'
+                          : r === 'quotations'
+                          ? 'bg-amber-400 text-[#08172B]'
+                          : 'bg-sky-400/25 text-[#7DD3FC]'
+                      }`}
+                    >
+                      {count > 99 ? '99+' : count}
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-xs font-bold tabular-nums ${
+                        active
+                          ? 'text-[#08172B]'
+                          : r === 'quotations'
+                          ? 'text-amber-300'
+                          : 'text-[#7DD3FC]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )
                 )}
               </button>
             );
@@ -146,37 +211,49 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
       <div className="flex flex-col gap-2.5 pt-6 border-t border-sky-400/20">
         <button
           type="button"
+          title={collapsed ? 'New Request' : undefined}
+          aria-label={collapsed ? 'New Request' : undefined}
           onClick={() => handleNav('request')}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-[#38BDF8] text-[#08172B] text-sm font-bold whitespace-nowrap hover:bg-[#7DD3FC] transition-colors"
+          className={`w-full inline-flex items-center justify-center gap-2 ${
+            collapsed ? 'px-2 py-2.5' : 'px-4 py-2.5'
+          } rounded-[10px] bg-[#38BDF8] text-[#08172B] text-sm font-bold whitespace-nowrap hover:bg-[#7DD3FC] transition-colors`}
         >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          <span>New Request</span>
+          <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+          {!collapsed && <span>New Request</span>}
         </button>
 
         {clerkConfigured && isAdminUser && (
           <button
             type="button"
+            title={collapsed ? 'Return to Admin Portal' : undefined}
+            aria-label={collapsed ? 'Return to Admin Portal' : undefined}
             onClick={() => {
               setDrawerOpen(false);
               exitOwnerCustomerView();
             }}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-[#7DD3FC] bg-white/[0.08] border border-sky-400/25 hover:bg-white/[0.14] transition-colors"
+            className={`w-full flex items-center ${
+              collapsed ? 'justify-center px-2 py-2.5' : 'gap-2 px-3 py-2'
+            } rounded-[10px] text-xs font-semibold text-[#7DD3FC] bg-white/[0.08] border border-sky-400/25 hover:bg-white/[0.14] transition-colors`}
           >
             <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Return to Admin Portal</span>
+            {!collapsed && <span>Return to Admin Portal</span>}
           </button>
         )}
 
         <button
           type="button"
+          title={collapsed ? 'Contact Support' : undefined}
+          aria-label={collapsed ? 'Contact Support' : undefined}
           onClick={() => {
             setDrawerOpen(false);
             openContactSupport();
           }}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-sm text-sky-100/85 hover:bg-white/10 hover:text-white transition-colors"
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2.5' : 'gap-2 px-3 py-2'
+          } rounded-[10px] text-sm text-sky-100/85 hover:bg-white/10 hover:text-white transition-colors`}
         >
           <Headset className="w-4 h-4 shrink-0 text-sky-300/80" aria-hidden="true" />
-          <span>Contact Support</span>
+          {!collapsed && <span>Contact Support</span>}
         </button>
 
         <a
@@ -185,27 +262,39 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
           )}
           target="_blank"
           rel="noopener noreferrer"
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-medium text-emerald-300 hover:bg-emerald-500/15 transition-colors"
+          title={collapsed ? 'WhatsApp Support (0911 338 0413)' : undefined}
+          aria-label={collapsed ? 'WhatsApp Support (0911 338 0413)' : undefined}
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2.5' : 'gap-2 px-3 py-2'
+          } rounded-[10px] text-xs font-medium text-emerald-300 hover:bg-emerald-500/15 transition-colors`}
         >
           <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>WhatsApp Support (0911 338 0413)</span>
+          {!collapsed && <span>WhatsApp Support (0911 338 0413)</span>}
         </a>
 
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-medium text-sky-200/85 hover:bg-white/10 hover:text-white transition-colors"
+          title={collapsed ? SUPPORT_EMAIL : undefined}
+          aria-label={collapsed ? SUPPORT_EMAIL : undefined}
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2.5' : 'gap-2 px-3 py-2'
+          } rounded-[10px] text-xs font-medium text-sky-200/85 hover:bg-white/10 hover:text-white transition-colors`}
         >
           <Mail className="w-3.5 h-3.5 shrink-0 text-sky-300/80" aria-hidden="true" />
-          <span className="truncate">{SUPPORT_EMAIL}</span>
+          {!collapsed && <span className="truncate">{SUPPORT_EMAIL}</span>}
         </a>
 
         <button
           type="button"
+          title={collapsed ? 'Back to Website' : undefined}
+          aria-label={collapsed ? 'Back to Website' : undefined}
           onClick={() => handleNav('home')}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-sm text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors"
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2.5' : 'gap-2 px-3 py-2'
+          } rounded-[10px] text-sm text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors`}
         >
           <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Back to Website</span>
+          {!collapsed && <span>Back to Website</span>}
         </button>
       </div>
     </div>
@@ -213,9 +302,13 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
 
   return (
     <div className="min-h-screen flex bg-surface-container-low text-on-surface">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 min-h-screen bg-[#0B1F3A] border-r border-sky-400/20 flex-col sticky top-0 h-[100dvh] overflow-y-auto">
-        {sidebarContent}
+      {/* Desktop Collapsible Sidebar */}
+      <aside
+        className={`hidden lg:flex shrink-0 min-h-screen bg-[#0B1F3A] border-r border-sky-400/20 flex-col sticky top-0 h-[100dvh] overflow-y-auto transition-[width] duration-200 ease-out ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-64'
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
       {/* Mobile & Tablet Drawer */}
@@ -227,7 +320,7 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
             aria-hidden="true"
           />
           <aside className="relative z-50 w-72 max-w-[85vw] bg-[#0B1F3A] h-[100dvh] overflow-y-auto border-r border-sky-400/20 shadow-2xl">
-            {sidebarContent}
+            {renderSidebarContent(false)}
           </aside>
         </div>
       )}
@@ -235,7 +328,7 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {clerkConfigured && isAdminUser && (
-          <div className="bg-[#08172B] text-white px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-sky-400/20">
+          <div className="bg-[#08172B] text-white px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-sky-400/20">
             <span className="text-sky-100">
               Previewing <strong className="text-white">My Customer View</strong> — scoped strictly
               to your own personal orders to protect customer privacy.
@@ -251,8 +344,8 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
           </div>
         )}
 
-        <header className="sticky top-0 z-20 bg-[#EDF7FF]/95 backdrop-blur-sm border-b border-sky-300/75 h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 bg-[#EDF7FF]/95 backdrop-blur-sm border-b border-sky-300/75 h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open navigation menu"
@@ -261,7 +354,20 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-lg font-semibold text-[#0B1F3A] truncate">{title}</h1>
+            <button
+              type="button"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={toggleSidebarCollapsed}
+              className="hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-sky-300/80 bg-[#F4FAFF] text-[#33506E] hover:border-[#0369A1] hover:text-[#0369A1] shrink-0 transition-colors"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+            <h1 className="text-base sm:text-lg font-semibold text-[#0B1F3A] truncate">{title}</h1>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -301,7 +407,9 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 max-w-[1360px] w-full mx-auto">
+          {children}
+        </main>
       </div>
     </div>
   );

@@ -15,6 +15,8 @@ import {
   Mail,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Paperclip,
   Phone,
   Plus,
@@ -174,8 +176,27 @@ export function AdminDashboardPage() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('ohis_admin_sidebar_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('ohis_admin_sidebar_collapsed_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!notificationsOpen) return;
@@ -705,26 +726,52 @@ export function AdminDashboardPage() {
     setMobileMenuOpen(false);
   };
 
-  const sidebarContent = (
-    <div className="flex flex-col justify-between h-full p-5 bg-[#0B1F3A] text-sky-100">
+  const renderSidebarContent = (collapsed: boolean) => (
+    <div
+      className={`flex flex-col justify-between h-full bg-[#0B1F3A] text-sky-100 ${
+        collapsed ? 'px-2.5 py-5' : 'p-5'
+      }`}
+    >
       <div className="space-y-6">
         {/* Brand Lockup */}
-        <div className="flex items-center justify-between px-1.5">
+        <div
+          className={`flex items-center ${
+            collapsed ? 'justify-center' : 'justify-between px-1.5'
+          } gap-2`}
+        >
           <button
             type="button"
+            title="OHIS Cyber Space Administration"
             onClick={() => handleTabSelect('overview')}
             className="flex items-center text-left group min-w-0"
           >
-            <BrandLogo surface="dark" size="sm" subtitle="Administration" />
+            {collapsed ? (
+              <BrandLogo surface="dark" size="sm" compact />
+            ) : (
+              <BrandLogo surface="dark" size="sm" subtitle="Administration" />
+            )}
           </button>
-          <button
-            type="button"
-            aria-label="Close admin sidebar"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-sky-200 hover:bg-white/10 hover:text-white"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {!collapsed && (
+            <>
+              <button
+                type="button"
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                onClick={toggleSidebarCollapsed}
+                className="hidden lg:inline-flex p-1.5 rounded-lg text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors shrink-0"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Close admin sidebar"
+                onClick={() => setMobileMenuOpen(false)}
+                className="lg:hidden p-1.5 rounded-lg text-sky-200 hover:bg-white/10 hover:text-white shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </>
+          )}
         </div>
 
         {/* Navigation */}
@@ -735,8 +782,12 @@ export function AdminDashboardPage() {
               <button
                 key={id}
                 type="button"
+                title={collapsed ? `${label}${count ? ` (${count})` : ''}` : undefined}
+                aria-label={collapsed ? label : undefined}
                 onClick={() => handleTabSelect(id)}
-                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
+                className={`relative w-full flex items-center ${
+                  collapsed ? 'justify-center px-2 py-2.5' : 'justify-between gap-2.5 px-3 py-2.5'
+                } rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-[#38BDF8] text-[#08172B] shadow-xs'
                     : 'text-sky-100/85 hover:bg-white/10 hover:text-white'
@@ -747,20 +798,34 @@ export function AdminDashboardPage() {
                     className={`w-4 h-4 shrink-0 ${active ? 'text-[#08172B]' : 'text-sky-300/80'}`}
                     aria-hidden="true"
                   />
-                  <span className="truncate">{label}</span>
+                  {!collapsed && <span className="truncate">{label}</span>}
                 </span>
                 {count !== undefined && count > 0 && (
-                  <span
-                    className={`text-xs font-mono font-bold tabular-nums shrink-0 ${
-                      active
-                        ? 'text-[#08172B]'
-                        : urgent
-                        ? 'text-amber-300'
-                        : 'text-[#7DD3FC]'
-                    }`}
-                  >
-                    {count}
-                  </span>
+                  collapsed ? (
+                    <span
+                      className={`absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-mono font-bold tabular-nums flex items-center justify-center ${
+                        active
+                          ? 'bg-[#08172B] text-[#38BDF8]'
+                          : urgent
+                          ? 'bg-amber-400 text-[#08172B]'
+                          : 'bg-sky-400/25 text-[#7DD3FC]'
+                      }`}
+                    >
+                      {count > 99 ? '99+' : count}
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-xs font-mono font-bold tabular-nums shrink-0 ${
+                        active
+                          ? 'text-[#08172B]'
+                          : urgent
+                          ? 'text-amber-300'
+                          : 'text-[#7DD3FC]'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )
                 )}
               </button>
             );
@@ -770,35 +835,45 @@ export function AdminDashboardPage() {
 
       {/* Bottom Workspace Links */}
       <div className="pt-5 border-t border-sky-400/20 space-y-2">
-        <div className="px-3 py-2.5 rounded-xl bg-white/[0.07] border border-sky-400/20 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-white truncate">{ownerName}</p>
-            <p className="text-[11px] text-[#7DD3FC] font-medium mt-0.5">{ownerRoleLabel}</p>
-          </div>
-          {clerkConfigured && isSignedIn && (
-            <div className="sm:hidden shrink-0">
-              <UserButton />
+        {!collapsed && (
+          <div className="px-3 py-2.5 rounded-xl bg-white/[0.07] border border-sky-400/20 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-white truncate">{ownerName}</p>
+              <p className="text-[11px] text-[#7DD3FC] font-medium mt-0.5">{ownerRoleLabel}</p>
             </div>
-          )}
-        </div>
+            {clerkConfigured && isSignedIn && (
+              <div className="sm:hidden shrink-0">
+                <UserButton />
+              </div>
+            )}
+          </div>
+        )}
         <button
           type="button"
+          title={collapsed ? 'My Customer View' : undefined}
+          aria-label={collapsed ? 'My Customer View' : undefined}
           onClick={() => {
             setMobileMenuOpen(false);
             enterOwnerCustomerView();
           }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-[10px] text-xs font-semibold text-sky-100/85 hover:bg-white/10 hover:text-white transition-colors"
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2.5' : 'justify-between px-3 py-2'
+          } rounded-[10px] text-xs font-semibold text-sky-100/85 hover:bg-white/10 hover:text-white transition-colors`}
         >
-          <span>My Customer View</span>
-          <ArrowUpRight className="w-3.5 h-3.5 text-[#7DD3FC]" aria-hidden="true" />
+          {!collapsed && <span>My Customer View</span>}
+          <ArrowUpRight className="w-4 h-4 text-[#7DD3FC] shrink-0" aria-hidden="true" />
         </button>
         <button
           type="button"
+          title={collapsed ? 'Back to Website' : undefined}
+          aria-label={collapsed ? 'Back to Website' : undefined}
           onClick={() => navigate('home')}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors"
+          className={`w-full flex items-center ${
+            collapsed ? 'justify-center px-2 py-2.5' : 'gap-2 px-3 py-2'
+          } rounded-[10px] text-xs font-semibold text-sky-200/80 hover:bg-white/10 hover:text-white transition-colors`}
         >
-          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Back to Website</span>
+          <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+          {!collapsed && <span>Back to Website</span>}
         </button>
       </div>
     </div>
@@ -806,9 +881,13 @@ export function AdminDashboardPage() {
 
   return (
     <div className="min-h-screen flex bg-[#E2F2FE] text-[#0B1F3A]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 border-r border-sky-400/20 bg-[#0B1F3A] sticky top-0 h-[100dvh] overflow-y-auto flex-col">
-        {sidebarContent}
+      {/* Desktop Collapsible Sidebar */}
+      <aside
+        className={`hidden lg:flex shrink-0 border-r border-sky-400/20 bg-[#0B1F3A] sticky top-0 h-[100dvh] overflow-y-auto flex-col transition-[width] duration-200 ease-out ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-64'
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
       {/* Mobile & Tablet Sidebar Drawer */}
@@ -820,7 +899,7 @@ export function AdminDashboardPage() {
             aria-hidden="true"
           />
           <aside className="relative z-50 w-72 max-w-[85vw] bg-[#0B1F3A] h-[100dvh] overflow-y-auto border-r border-sky-400/20 shadow-2xl">
-            {sidebarContent}
+            {renderSidebarContent(false)}
           </aside>
         </div>
       )}
@@ -828,8 +907,8 @@ export function AdminDashboardPage() {
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar Contract: Breadcrumb on left, max 1-2 single-line primary actions on right */}
-        <header className="sticky top-0 z-20 h-16 bg-[#EDF7FF]/95 backdrop-blur-sm border-b border-sky-300/75 px-4 sm:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-16 bg-[#EDF7FF]/95 backdrop-blur-sm border-b border-sky-300/75 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               aria-label="Open admin menu"
@@ -837,6 +916,19 @@ export function AdminDashboardPage() {
               className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-sky-300/80 bg-[#F4FAFF] text-[#0B1F3A] shrink-0"
             >
               <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={toggleSidebarCollapsed}
+              className="hidden lg:inline-flex items-center justify-center w-9 h-9 rounded-[10px] border border-sky-300/80 bg-[#F4FAFF] text-[#33506E] hover:border-[#0369A1] hover:text-[#0369A1] shrink-0 transition-colors"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
             </button>
             <div className="min-w-0">
               <p className="text-[11px] font-medium text-[#33506E] leading-none truncate">
@@ -1031,7 +1123,7 @@ export function AdminDashboardPage() {
         </header>
 
         {/* Active Tab Viewport */}
-        <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 max-w-[1440px] w-full mx-auto space-y-6">
           {dispatchSchemaPending && isOwnerUser && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-start justify-between gap-3 text-xs text-amber-950">
               <div className="flex items-start gap-2.5 min-w-0">
