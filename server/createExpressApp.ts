@@ -292,7 +292,14 @@ export function createExpressApp(): Express {
     next();
   });
 
-  app.use(express.json({ limit: '32kb' }));
+  app.use(
+    express.json({
+      limit: '64kb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', assistant: 'OHIS', company: 'OHIS Cyber Space' });

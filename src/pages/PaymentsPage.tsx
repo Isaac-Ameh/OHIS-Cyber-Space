@@ -64,20 +64,28 @@ export function PaymentsPage() {
   const [verifyingCallback, setVerifyingCallback] = useState(false);
   const verifiedRef = useRef<string | null>(null);
 
-  // Verify Paystack return parameters (#/payments?paystack_ref=...&order_id=...)
+  // Verify Paystack return parameters from both clean query URL (?paystack_ref=...&order_id=...)
+  // and hash URL (#/payments?paystack_ref=...&order_id=...)
   useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
     const hash = window.location.hash || '';
     const qIdx = hash.indexOf('?');
-    if (qIdx === -1) return;
-    const params = new URLSearchParams(hash.slice(qIdx + 1));
-    const ref = params.get('paystack_ref') || params.get('reference') || params.get('trxref');
-    const orderId = params.get('order_id');
+    const hashParams = qIdx !== -1 ? new URLSearchParams(hash.slice(qIdx + 1)) : new URLSearchParams();
+
+    const ref =
+      searchParams.get('paystack_ref') ||
+      searchParams.get('reference') ||
+      searchParams.get('trxref') ||
+      hashParams.get('paystack_ref') ||
+      hashParams.get('reference') ||
+      hashParams.get('trxref');
+    const orderId = searchParams.get('order_id') || hashParams.get('order_id');
     if (!ref || !orderId || verifiedRef.current === ref) return;
     verifiedRef.current = ref;
     setVerifyingCallback(true);
     void verifyPaystackReturn(orderId, ref).finally(() => {
       setVerifyingCallback(false);
-      window.location.hash = '#/payments';
+      window.history.replaceState({}, '', '/#/payments');
     });
   }, [verifyPaystackReturn]);
 

@@ -45,6 +45,38 @@ function isPaystackConfigured(): boolean {
   return Boolean(key && key.startsWith('sk_') && key.length > 20);
 }
 
+function getPaystackMode(): 'live' | 'test' | 'unconfigured' {
+  const key = process.env.PAYSTACK_SECRET_KEY?.trim() || '';
+  if (!isPaystackConfigured()) return 'unconfigured';
+  return key.startsWith('sk_live_') ? 'live' : 'test';
+}
+
+function resolvePublicOrigin(req: express.Request): string {
+  const explicitAppUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (explicitAppUrl && /^https?:\/\//i.test(explicitAppUrl)) {
+    return explicitAppUrl;
+  }
+  const forwardedHost =
+    (typeof req.headers['x-forwarded-host'] === 'string' &&
+      req.headers['x-forwarded-host'].split(',')[0]?.trim()) ||
+    req.get('host') ||
+    '';
+  if (forwardedHost) {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost);
+    const forwardedProto =
+      typeof req.headers['x-forwarded-proto'] === 'string'
+        ? req.headers['x-forwarded-proto'].split(',')[0]?.trim()
+        : req.protocol;
+    const proto = isLocal ? forwardedProto || 'http' : 'https';
+    return `${proto}://${forwardedHost}`.replace(/\/+$/, '');
+  }
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return `https://${vercelUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  }
+  return 'https://ohiscyberspace.com.ng';
+}
+
 function isMissingColumnError(err: unknown): boolean {
   const info = extractSupabaseError(err);
   return (
@@ -463,6 +495,7 @@ export function createApiRouter(): Router {
     const groqModel = getGroqModel();
     const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
     const paystackConfigured = isPaystackConfigured();
+    const paystackMode = getPaystackMode();
     const emailConfigured = isEmailConfigured();
     const clerkHealth = clerkConfigured ? await checkClerkHealth() : { valid: false, issue: 'missing_keys' as const };
     res.json({
@@ -474,6 +507,7 @@ export function createApiRouter(): Router {
       groqModel,
       geminiConfigured,
       paystackConfigured,
+      paystackMode,
       emailConfigured,
       clerkPublishableKey: clerkConfigured ? getClerkPublishableKey() : '',
     });
@@ -1733,14 +1767,8 @@ export function createApiRouter(): Router {
         return;
       }
 
-      const hostHeader = req.get('host');
-      const vercelOrigin = process.env.VERCEL_URL?.trim()
-        ? `https://${process.env.VERCEL_URL.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')}`
-        : '';
-      const appBaseUrl =
-        process.env.APP_URL?.trim().replace(/\/+$/, '') ||
-        (hostHeader ? `${req.protocol}://${hostHeader}` : vercelOrigin);
-      const callbackUrl = `${appBaseUrl}/#/payments?paystack_ref=${encodeURIComponent(
+      const appBaseUrl = resolvePublicOrigin(req);
+      const callbackUrl = `${appBaseUrl}/payments?paystack_ref=${encodeURIComponent(
         reference
       )}&order_id=${encodeURIComponent(orderId)}`;
 
@@ -1755,6 +1783,7 @@ export function createApiRouter(): Router {
           amount: Math.round(authoritativeAmount * 100), // kobo
           reference,
           callback_url: callbackUrl,
+          channels: ['card', 'bank', 'ussd', 'bank_transfer', 'mobile_money'],
           metadata: {
             order_id: orderId,
             quote_id: quoteId ?? null,
@@ -1795,6 +1824,227 @@ export function createApiRouter(): Router {
     } catch (err) {
       console.error('[POST paystack/initialize Error]', err);
       res.status(500).json({ error: 'Could not start online checkout.' });
+    }
+  });
+
+  // Server-to-Server Paystack Webhook (HMAC-SHA512 verified) — guarantees paid orders confirm
+  // automatically even if a customer's mobile browser closes right after USSD/Bank Transfer.
+  router.post('/payments/paystack/webhook', async (req, res) => {
+    const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim();
+    if (!isPaystackConfigured() || !paystackKey) {
+      res.status(503).json({ error: 'Paystack is not configured.' });
+      return;
+    }
+
+    const signatureHeader =
+      typeof req.headers['x-paystack-signature'] === 'string'
+        ? req.headers['x-paystack-signature'].trim()
+        : '';
+    if (!signatureHeader) {
+      res.status(401).json({ error: 'Missing Paystack signature.' });
+      return;
+    }
+
+    const rawBody =
+      (req as express.Request & { rawBody?: Buffer }).rawBody ??
+      Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
+    const expectedHex = crypto.createHmac('sha512', paystackKey).update(rawBody).digest('hex');
+
+    const sigBuf = Buffer.from(signatureHeader, 'utf8');
+    const expBuf = Buffer.from(expectedHex, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      res.status(401).json({ error: 'Invalid Paystack signature.' });
+      return;
+    }
+
+    const eventType = typeof req.body?.event === 'string' ? req.body.event : '';
+    if (eventType !== 'charge.success') {
+      res.status(200).json({ received: true });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(200).json({ received: true, skipped: 'database_unavailable' });
+      return;
+    }
+
+    try {
+      const tx = req.body?.data ?? {};
+      const reference = typeof tx.reference === 'string' ? tx.reference.trim().slice(0, 64) : '';
+      const orderId =
+        typeof tx.metadata?.order_id === 'string' ? tx.metadata.order_id.trim() : '';
+      const quoteId =
+        typeof tx.metadata?.quote_id === 'string' && tx.metadata.quote_id.trim()
+          ? tx.metadata.quote_id.trim()
+          : null;
+      const verifiedAmount = Math.round(Number(tx.amount ?? 0) / 100);
+
+      if (!reference || !orderId || verifiedAmount <= 0) {
+        res.status(200).json({ received: true, ignored: true });
+        return;
+      }
+
+      // Idempotency guard
+      const { data: existingPay } = await supabase
+        .from('payments')
+        .select('ref')
+        .eq('ref', reference)
+        .maybeSingle();
+      if (existingPay) {
+        res.status(200).json({ received: true, alreadyRecorded: true });
+        return;
+      }
+
+      const { data: order } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .maybeSingle();
+      if (!order) {
+        res.status(200).json({ received: true, ignored: 'order_not_found' });
+        return;
+      }
+
+      const totalAmount = Number(order.amount ?? verifiedAmount);
+      const alreadyPaid = Number(order.paid_amount ?? 0);
+      const newPaidAmount = Math.min(totalAmount, alreadyPaid + verifiedAmount);
+      const isFullyPaid = newPaidAmount >= totalAmount;
+      const paymentType: 'full' | 'deposit' | 'balance' =
+        tx.metadata?.payment_type === 'deposit'
+          ? 'deposit'
+          : alreadyPaid > 0
+          ? 'balance'
+          : 'full';
+      const channel = String(tx.channel ?? '').toLowerCase();
+      const methodLabel =
+        channel === 'bank_transfer' || channel === 'bank'
+          ? 'Bank Transfer'
+          : channel === 'ussd'
+          ? 'USSD'
+          : 'Paystack Card';
+
+      const basePaymentRow = {
+        ref: reference,
+        order_id: order.id,
+        quotation_id: quoteId,
+        customer_id: order.customer_id,
+        service_title: order.service_title,
+        method: methodLabel,
+        amount: verifiedAmount,
+        status: 'Confirmed',
+      };
+
+      const { error: payErr } = await supabase.from('payments').insert({
+        ...basePaymentRow,
+        provider: 'paystack',
+        paystack_reference: reference,
+        payment_type: paymentType,
+      });
+      if (payErr && isMissingColumnError(payErr)) {
+        await supabase.from('payments').insert(basePaymentRow);
+      }
+
+      if (quoteId) {
+        await supabase
+          .from('quotations')
+          .update({ status: 'Approved & Paid' })
+          .eq('id', quoteId);
+      } else {
+        await supabase
+          .from('quotations')
+          .update({ status: 'Approved & Paid' })
+          .eq('order_id', order.id);
+      }
+
+      const nextStage = Math.max(Number(order.stage_index ?? 0), 6);
+      const baseOrderUpdate = {
+        paid_amount: newPaidAmount,
+        paystack_ref: reference,
+        stage_index: nextStage,
+        status_label: nextStage === 6 ? 'Work in Progress' : String(order.status_label),
+        updated_at: new Date().toISOString(),
+      };
+      const { error: ordUpdErr } = await supabase
+        .from('orders')
+        .update({
+          ...baseOrderUpdate,
+          action_required_by: 'admin',
+          action_required_note: isFullyPaid
+            ? null
+            : `Deposit paid; balance of ₦${(totalAmount - newPaidAmount).toLocaleString('en-NG')} remaining.`,
+        })
+        .eq('id', order.id);
+      if (ordUpdErr && isMissingColumnError(ordUpdErr)) {
+        await supabase.from('orders').update(baseOrderUpdate).eq('id', order.id);
+      }
+
+      res.status(200).json({ received: true, recorded: true });
+    } catch (err) {
+      console.error('[POST paystack/webhook Error]', err);
+      res.status(500).json({ error: 'Webhook processing failed.' });
+    }
+  });
+
+  // Admin-only one-tap Paystack connection & mode verifier (never exposes secrets)
+  router.get('/admin/paystack-status', requireAuth, requireStaffOrOwner, async (req, res) => {
+    const mode = getPaystackMode();
+    const webhookUrl = `${resolvePublicOrigin(req)}/api/payments/paystack/webhook`;
+    const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim();
+
+    if (mode === 'unconfigured' || !paystackKey) {
+      res.json({
+        configured: false,
+        connected: false,
+        mode: 'unconfigured',
+        webhookUrl,
+        message:
+          'PAYSTACK_SECRET_KEY is not set in Vercel Environment Variables yet. Add your sk_live_... (or sk_test_...) key in Vercel and redeploy.',
+      });
+      return;
+    }
+
+    try {
+      const pingRes = await fetch('https://api.paystack.co/transaction?perPage=1', {
+        headers: { Authorization: `Bearer ${paystackKey}` },
+      });
+      const pingData = (await pingRes.json().catch(() => ({}))) as {
+        status?: boolean;
+        message?: string;
+      };
+
+      if (!pingRes.ok || !pingData.status) {
+        res.json({
+          configured: true,
+          connected: false,
+          mode,
+          webhookUrl,
+          message:
+            pingData.message ||
+            'Paystack rejected the configured PAYSTACK_SECRET_KEY. Double-check for extra spaces or expired keys in Vercel.',
+        });
+        return;
+      }
+
+      res.json({
+        configured: true,
+        connected: true,
+        mode,
+        webhookUrl,
+        message:
+          mode === 'live'
+            ? 'Paystack Live checkout is connected and ready to accept real customer payments.'
+            : 'Paystack Test key is connected. Swap to sk_live_... in Vercel whenever ready for real payments.',
+      });
+    } catch (err) {
+      console.error('[GET admin/paystack-status Error]', err);
+      res.json({
+        configured: true,
+        connected: false,
+        mode,
+        webhookUrl,
+        message: 'Could not reach Paystack API right now. Please try again in a moment.',
+      });
     }
   });
 

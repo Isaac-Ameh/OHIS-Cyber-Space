@@ -261,9 +261,129 @@ function loadInitialState(): PersistedState {
   };
 }
 
+const PUBLIC_SITE_ORIGIN = 'https://ohiscyberspace.com.ng';
+
+const ROUTE_SEO_META: Record<
+  RouteName,
+  { title: string; description: string; canonicalPath: string; noindex?: boolean }
+> = {
+  home: {
+    title: 'OHIS Cyber Space — Online Cyber Café for CVs, Exams & Docs',
+    description:
+      'Handle JAMB, WAEC & NECO registrations, professional CVs, project formatting, graphic design & data analysis online in Nigeria — tracked inside your portal.',
+    canonicalPath: '/',
+  },
+  catalogue: {
+    title: 'Services & Pricing — OHIS Cyber Space Online Cyber Café',
+    description:
+      'Browse transparent starting prices for JAMB/WAEC registrations, CV writing, academic project formatting, graphic design, data analysis & remote tech support.',
+    canonicalPath: '/catalogue',
+  },
+  'service-details': {
+    title: 'Service Details — OHIS Cyber Space',
+    description:
+      'View service packages, required documents, turnaround timelines, and submit your request securely on OHIS Cyber Space.',
+    canonicalPath: '/catalogue',
+  },
+  'how-it-works': {
+    title: 'How It Works — OHIS Cyber Space',
+    description:
+      'See how OHIS Cyber Space works in 6 simple steps: request online, approve a clear quotation, pay securely via Paystack, track progress, and download completed work.',
+    canonicalPath: '/how-it-works',
+  },
+  about: {
+    title: 'About Us — OHIS Cyber Space',
+    description:
+      'Learn about OHIS Cyber Space, your dependable Nigerian online cyber café built for students, job seekers, and small businesses.',
+    canonicalPath: '/about',
+  },
+  'contact-support': {
+    title: 'Contact Support — OHIS Cyber Space',
+    description:
+      'Reach OHIS Cyber Space support directly via our online support desk, phone, or WhatsApp for custom requests, registrations, and order enquiries.',
+    canonicalPath: '/contact-support',
+  },
+  policies: {
+    title: 'Policies, Privacy & Turnaround — OHIS Cyber Space',
+    description:
+      'Read OHIS Cyber Space policies on data privacy, transparent quotations, revision coverage, and secure Paystack payments.',
+    canonicalPath: '/policies',
+  },
+  request: {
+    title: 'Start a Service Request — OHIS Cyber Space',
+    description:
+      'Submit your service details and upload supporting documents securely to get a transparent quotation inside your OHIS Cyber Space portal.',
+    canonicalPath: '/request',
+  },
+  'customer-dashboard': {
+    title: 'Customer Portal — OHIS Cyber Space',
+    description: 'Manage your active requests, quotations, files, and receipts on OHIS Cyber Space.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+  'order-tracking': {
+    title: 'Order Tracking — OHIS Cyber Space Portal',
+    description: 'Track your service progress step-by-step inside your OHIS Cyber Space portal.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+  'my-files': {
+    title: 'My Files — OHIS Cyber Space Portal',
+    description: 'Access your uploaded documents and finished deliverables securely.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+  quotations: {
+    title: 'Quotations — OHIS Cyber Space Portal',
+    description: 'Review and approve official quotations from OHIS Cyber Space.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+  payments: {
+    title: 'Payments & Digital Receipts — OHIS Cyber Space Portal',
+    description: 'Complete secure Paystack payments and download official digital receipts.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+  messaging: {
+    title: 'Messages — OHIS Cyber Space Portal',
+    description: 'Communicate directly with the OHIS Cyber Space team about your orders.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+  'admin-dashboard': {
+    title: 'Administration Portal — OHIS Cyber Space',
+    description: 'OHIS Cyber Space staff and owner administration workspace.',
+    canonicalPath: '/',
+    noindex: true,
+  },
+};
+
+const PATH_ROUTE_ALIASES: Record<string, RouteName> = {
+  services: 'catalogue',
+  contact: 'contact-support',
+};
+
 function parseRouteFromHash(): RouteName {
-  const cleaned = window.location.hash.replace(/^#\/?/, '').split('?')[0] as RouteName;
-  return VALID_ROUTES.includes(cleaned) ? cleaned : 'home';
+  const hashRaw = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+  const hashMapped = PATH_ROUTE_ALIASES[hashRaw] ?? (hashRaw as RouteName);
+  if (hashRaw && VALID_ROUTES.includes(hashMapped)) {
+    return hashMapped;
+  }
+  const pathRaw = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  const pathMapped = PATH_ROUTE_ALIASES[pathRaw] ?? (pathRaw as RouteName);
+  if (pathRaw && VALID_ROUTES.includes(pathMapped)) {
+    return pathMapped;
+  }
+  // If Paystack redirected back to root with ?trxref= or ?reference= & ?order_id=
+  const searchParams = new URLSearchParams(window.location.search);
+  if (
+    (searchParams.get('paystack_ref') || searchParams.get('reference') || searchParams.get('trxref')) &&
+    searchParams.get('order_id')
+  ) {
+    return 'payments';
+  }
+  return 'home';
 }
 
 function nowTimeLabel(): string {
@@ -552,12 +672,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [isLiveBackend, isAdminUser, route, refreshWorkspace]);
 
   useEffect(() => {
-    const onHashChange = () => {
+    const onRouteChange = () => {
       setRoute(parseRouteFromHash());
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', onRouteChange);
+    window.addEventListener('popstate', onRouteChange);
+    return () => {
+      window.removeEventListener('hashchange', onRouteChange);
+      window.removeEventListener('popstate', onRouteChange);
+    };
   }, []);
+
+  // Sync per-route SEO metadata (<title>, description, canonical URL, and robots directive)
+  useEffect(() => {
+    const meta = ROUTE_SEO_META[route] ?? ROUTE_SEO_META.home;
+    let resolvedTitle = meta.title;
+    let resolvedDesc = meta.description;
+
+    if (route === 'service-details' && selectedServiceId) {
+      const svc = state.services.find((s) => s.id === selectedServiceId);
+      if (svc) {
+        resolvedTitle = `${svc.name} — OHIS Cyber Space`;
+        resolvedDesc = `${svc.shortSubtitle || svc.description} Starting from ₦${svc.basePrice.toLocaleString('en-NG')}. Tracked inside your OHIS Cyber Space portal.`.slice(
+          0,
+          160
+        );
+      }
+    }
+
+    document.title = resolvedTitle;
+
+    const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+
+    upsertMeta('name', 'description', resolvedDesc);
+    upsertMeta('name', 'robots', meta.noindex ? 'noindex, nofollow' : 'index, follow');
+    upsertMeta('property', 'og:title', resolvedTitle);
+    upsertMeta('property', 'og:description', resolvedDesc);
+    upsertMeta('name', 'twitter:title', resolvedTitle);
+    upsertMeta('name', 'twitter:description', resolvedDesc);
+
+    const canonicalUrl = `${PUBLIC_SITE_ORIGIN}${meta.canonicalPath}`;
+    upsertMeta('property', 'og:url', canonicalUrl);
+    let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.rel = 'canonical';
+      document.head.appendChild(canonicalLink);
+    }
+    canonicalLink.href = canonicalUrl;
+  }, [route, selectedServiceId, state.services]);
 
   useEffect(() => {
     if (!toast) return;
