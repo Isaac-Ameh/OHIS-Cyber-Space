@@ -6,7 +6,7 @@ export const DEFAULT_LEGAL_DOCUMENTS: LegalDocumentsBundle = {
     subtitle:
       'How OHIS Cyber Space collects, uses, safeguards, and disposes of your personal information and uploaded documents under the Nigeria Data Protection Act (NDPA) 2023.',
     effectiveDate: 'January 2026',
-    contactEmail: 'ohisemmy14@gmail.com',
+    contactEmail: 'ohisexceptionals@gmail.com',
     contactPhone: '0911 338 0413 / 0903 979 9238',
     sections: [
       {
@@ -57,7 +57,7 @@ export const DEFAULT_LEGAL_DOCUMENTS: LegalDocumentsBundle = {
       {
         id: 'priv-10',
         heading: '10. Contact Our Data Protection Desk',
-        body: 'For privacy enquiries, file deletion requests, or NDPA data rights requests, please contact OHIS Cyber Space directly via email at ohisemmy14@gmail.com, via WhatsApp/Phone on 0911 338 0413 or 0903 979 9238, or through the Contact Support page on https://ohiscyberspace.com.ng/contact-support.',
+        body: 'For privacy enquiries, file deletion requests, or NDPA data rights requests, please contact OHIS Cyber Space directly via email at ohisexceptionals@gmail.com, via WhatsApp/Phone on 0911 338 0413 or 0903 979 9238, or through the Contact Support page on https://ohiscyberspace.com.ng/contact-support.',
       },
     ],
   },
@@ -66,7 +66,7 @@ export const DEFAULT_LEGAL_DOCUMENTS: LegalDocumentsBundle = {
     subtitle:
       'Clear, binding terms governing service requests, quotations, Paystack payments, revisions, document confidentiality, and delivery on OHIS Cyber Space.',
     effectiveDate: 'January 2026',
-    contactEmail: 'ohisemmy14@gmail.com',
+    contactEmail: 'ohisexceptionals@gmail.com',
     contactPhone: '0911 338 0413 / 0903 979 9238',
     sections: [
       {

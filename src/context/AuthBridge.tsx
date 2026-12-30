@@ -72,7 +72,8 @@ function decodeClerkKeyAllowedRootDomain(pubKey: string): string | null {
   if (!pubKey.startsWith('pk_live_')) return null;
   try {
     const encoded = pubKey.slice('pk_live_'.length);
-    const decoded = atob(encoded).replace(/\$$/, '').trim().toLowerCase();
+    const padded = encoded.padEnd(encoded.length + ((4 - (encoded.length % 4)) % 4), '=');
+    const decoded = atob(padded).replace(/\$$/, '').trim().toLowerCase();
     if (!decoded || !decoded.includes('.')) return null;
     // Production Frontend API host is typically "clerk.<domain>"
     return decoded.startsWith('clerk.') ? decoded.slice('clerk.'.length) : decoded;
@@ -230,11 +231,23 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
   );
   const initialValidKey = isClerkKeyAllowedOnCurrentHost(rawInitialKey) ? rawInitialKey : '';
 
+  // If a user accidentally visits the *.vercel.app URL while live production keys target ohiscyberspace.com.ng,
+  // redirect seamlessly to the live custom domain so sign-in and Google OAuth always work.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !rawInitialKey.startsWith('pk_live_')) return;
+    const host = window.location.hostname.trim().toLowerCase();
+    const allowedRoot = decodeClerkKeyAllowedRootDomain(rawInitialKey);
+    if (allowedRoot && host.endsWith('.vercel.app')) {
+      const target = `https://${allowedRoot}${window.location.pathname}${window.location.search}${window.location.hash}`;
+      window.location.replace(target);
+    }
+  }, [rawInitialKey]);
+
   const [config, setConfig] = useState<RuntimeConfig>({
-    loaded: false,
+    loaded: Boolean(initialValidKey),
     clerkConfigured: Boolean(initialValidKey),
     clerkHealth: null,
-    supabaseConfigured: false,
+    supabaseConfigured: Boolean(initialValidKey),
     paystackConfigured: false,
     emailConfigured: false,
     clerkPublishableKey: initialValidKey,
@@ -262,15 +275,17 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
           const candidateKey = cleanPubKey(data.clerkPublishableKey) || rawInitialKey;
           const allowedOnHost = isClerkKeyAllowedOnCurrentHost(candidateKey);
           const key = allowedOnHost ? candidateKey : '';
-          setConfig({
+          setConfig((prev) => ({
             loaded: true,
-            clerkConfigured: Boolean(data.clerkConfigured && key && allowedOnHost),
-            clerkHealth: data.clerkHealth ?? null,
+            clerkConfigured: Boolean(
+              allowedOnHost && key && (data.clerkConfigured || Boolean(initialValidKey))
+            ),
+            clerkHealth: data.clerkHealth ?? prev.clerkHealth,
             supabaseConfigured: Boolean(data.supabaseConfigured),
             paystackConfigured: Boolean(data.paystackConfigured),
             emailConfigured: Boolean(data.emailConfigured),
             clerkPublishableKey: key,
-          });
+          }));
         }
       )
       .catch(() => {
@@ -279,7 +294,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     return () => {
       active = false;
     };
-  }, [rawInitialKey]);
+  }, [rawInitialKey, initialValidKey]);
 
   const fallbackValue = useMemo<AppAuthContextValue>(
     () => ({

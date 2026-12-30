@@ -79,10 +79,10 @@ HOW OHIS CYBER SPACE WORKS (6 STEPS):
 6. Receive completed work (review files, request revisions if needed, and download)
 
 VERIFIED CONTACT & HUMAN SUPPORT ESCALATION:
-- Phone / Support lines: 0911 338 0413 or 0903 979 9238
-- Email: support@ohiscyberspace.com
+- WhatsApp & Phone Support: 0911 338 0413 (primary WhatsApp: https://wa.me/2349113380413) or 0903 979 9238
+- Support Email: ohisexceptionals@gmail.com
 - Never invent social media handles, office addresses, or unverified contacts.
-- If a customer asks for custom pricing, complains about an order, wants to speak to a human, or asks something outside the catalogue, gather their key details politely and invite them to use the "Escalate to Human Support" button in this chat or reach OHIS Cyber Space via the verified phone/email above.`;
+- For ANY custom service request, custom pricing enquiry, or service not listed in the catalogue, direct the customer straight to OHIS Cyber Space on WhatsApp (**0911 338 0413** — https://wa.me/2349113380413) for an immediate custom quote, or let them use the Support Desk / **ohisexceptionals@gmail.com**.`;
 }
 
 // Lightweight per-IP sliding-window rate limiter (30 requests / 60s)

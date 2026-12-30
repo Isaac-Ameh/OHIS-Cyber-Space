@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, MessageCircle, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { buildCustomServiceWhatsAppUrl } from '../data/pricing';
 import { formatNaira } from '../data/seed';
 import type { ServiceCategory } from '../data/types';
 import { Reveal } from './Reveal';
@@ -200,14 +201,15 @@ export function ServiceCategoriesSection() {
                       Submit your task details and our team will prepare a tailored quotation for you.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate('request')}
-                    className="inline-flex items-center gap-1.5 self-start sm:self-auto px-4 py-2.5 rounded-[10px] bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] whitespace-nowrap"
+                  <a
+                    href={buildCustomServiceWhatsAppUrl(undefined, activeCategoryMeta.displayTitle)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 self-start sm:self-auto px-4 py-2.5 rounded-[10px] bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] whitespace-nowrap transition-colors"
                   >
-                    <span>Start Custom Request</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Start Custom Request on WhatsApp</span>
+                  </a>
                 </div>
               ) : (
                 groupedServices.map((srv) => (
@@ -266,14 +268,26 @@ export function ServiceCategoriesSection() {
                       >
                         View Details
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate('request', { serviceId: srv.id })}
-                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#0369A1] transition-colors whitespace-nowrap"
-                      >
-                        <span>Start Request</span>
-                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                      {srv.quoteMode === 'Owner Quote' ? (
+                        <a
+                          href={buildCustomServiceWhatsAppUrl(srv.name)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] transition-colors whitespace-nowrap"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>WhatsApp Quote</span>
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => navigate('request', { serviceId: srv.id })}
+                          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#0369A1] transition-colors whitespace-nowrap"
+                        >
+                          <span>Start Request</span>
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

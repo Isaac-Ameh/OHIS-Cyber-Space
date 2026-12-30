@@ -280,10 +280,10 @@ export function AboutPage() {
                   <span>Official Email &amp; Delivery</span>
                 </div>
                 <a
-                  href="mailto:support@ohiscyberspace.com"
+                  href="mailto:ohisexceptionals@gmail.com"
                   className="block text-sm text-[#0369A1] font-medium hover:underline break-all"
                 >
-                  support@ohiscyberspace.com
+                  ohisexceptionals@gmail.com
                 </a>
                 <div className="pt-1 space-y-1.5 text-xs text-[#33506E]">
                   <p className="flex items-center gap-1.5">

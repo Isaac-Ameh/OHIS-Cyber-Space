@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, KeyRound, Lock, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Lock, ShieldAlert } from 'lucide-react';
 import { useAppAuth } from '../context/AuthBridge';
 import { useApp } from '../context/AppContext';
 import { ClerkAuthCard } from './ClerkAuthCard';
@@ -18,7 +18,7 @@ export function AuthGate({
   subtitle = 'Your orders, quotations, private documents, and Paystack receipts are protected inside your personal account.',
   children,
 }: AuthGateProps) {
-  const { configLoaded, clerkConfigured, clerkHealth, supabaseConfigured, authLoaded, isSignedIn, user } =
+  const { configLoaded, clerkConfigured, clerkHealth, authLoaded, isSignedIn, user } =
     useAppAuth();
   const { currentUserProfile, backendLoading, backendError, isAdminUser, navigate } = useApp();
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
@@ -157,30 +157,12 @@ export function AuthGate({
     );
   }
 
-  // Calm setup banner ONLY if secrets or SQL migration are not yet completed
-  const missingSecrets: string[] = [];
-  if (!clerkConfigured) missingSecrets.push('VITE_CLERK_PUBLISHABLE_KEY & CLERK_SECRET_KEY');
-  if (!supabaseConfigured) missingSecrets.push('SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY');
-
   return (
     <>
-      {(missingSecrets.length > 0 || backendError) && (
+      {backendError && (
         <div className="bg-[#F0F9FF] border-b border-sky-200 px-4 py-2.5 text-xs text-[#0B192C]">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <KeyRound className="w-3.5 h-3.5 text-[#00668A] shrink-0" aria-hidden="true" />
-              {missingSecrets.length > 0 ? (
-                <span>
-                  <strong>Preview Mode:</strong> Add {missingSecrets.join(' and ')} in{' '}
-                  <strong>Settings &gt; Secrets</strong> to activate live accounts and cloud
-                  storage.
-                </span>
-              ) : (
-                <span>
-                  <strong>Database Setup Notice:</strong> {backendError}
-                </span>
-              )}
-            </div>
+            <span>{backendError}</span>
           </div>
         </div>
       )}

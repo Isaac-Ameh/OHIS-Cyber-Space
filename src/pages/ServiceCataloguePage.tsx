@@ -1,9 +1,18 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Layers, Search, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Layers,
+  MessageCircle,
+  Search,
+  X,
+} from 'lucide-react';
 import { PublicLayout } from '../components/PublicLayout';
 import { Reveal } from '../components/Reveal';
 import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
+import { buildCustomServiceWhatsAppUrl } from '../data/pricing';
 import { formatNaira } from '../data/seed';
 import { resolveDisplayServiceContent } from '../data/serviceContentPresets';
 import type { ServiceCategoryItem, ServiceItem } from '../data/types';
@@ -191,14 +200,26 @@ export function ServiceCataloguePage() {
               >
                 View Details
               </button>
-              <button
-                type="button"
-                onClick={() => openRequestWithHandoff({ mode: 'browse', serviceId: srv.id })}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#0369A1] transition-colors"
-              >
-                <span>Request Now</span>
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              {srv.quoteMode === 'Owner Quote' ? (
+                <a
+                  href={buildCustomServiceWhatsAppUrl(srv.name)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-[10px] bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] transition-colors text-center"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>WhatsApp Quote</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openRequestWithHandoff({ mode: 'browse', serviceId: srv.id })}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#0369A1] transition-colors"
+                >
+                  <span>Request Now</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         </article>
@@ -227,14 +248,20 @@ export function ServiceCataloguePage() {
                   : `${activeCategories.length} organised service categories and ${activeServices.length} transparent digital services — submitted, tracked, and delivered inside your portal.`}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('request')}
-              className="inline-flex items-center gap-1.5 self-start px-5 py-3 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#0369A1] transition-colors"
+            <a
+              href={buildCustomServiceWhatsAppUrl(
+                undefined,
+                isCategoryDrilldown && activeCategoryMeta
+                  ? activeCategoryMeta.category.name
+                  : undefined
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 self-start px-5 py-3 rounded-[10px] bg-[#16A34A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#15803D] transition-colors"
             >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
               <span>Request Custom Service</span>
-              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-            </button>
+            </a>
           </div>
 
           {/* Search & Sort Controls */}
@@ -359,13 +386,15 @@ export function ServiceCataloguePage() {
                   >
                     Browse All Categories
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('request')}
-                    className="px-4 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#0369A1]"
+                  <a
+                    href={buildCustomServiceWhatsAppUrl(undefined, searchQuery)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#16A34A] text-white text-sm font-semibold hover:bg-[#15803D] transition-colors"
                   >
-                    Request Custom Service
-                  </button>
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Request Custom Service on WhatsApp</span>
+                  </a>
                 </div>
               </div>
             ) : (
@@ -621,13 +650,15 @@ export function ServiceCataloguePage() {
                   >
                     Back to Categories
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => navigate('request')}
-                    className="px-4 py-2.5 rounded-[10px] bg-[#0B1F3A] text-white text-sm font-semibold hover:bg-[#0369A1]"
+                  <a
+                    href={buildCustomServiceWhatsAppUrl(undefined, selectedCategory)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] bg-[#16A34A] text-white text-sm font-semibold hover:bg-[#15803D] transition-colors"
                   >
-                    Request Custom Service
-                  </button>
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Request Custom Service on WhatsApp</span>
+                  </a>
                 </div>
               </div>
             ) : (

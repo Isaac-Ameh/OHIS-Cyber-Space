@@ -6,6 +6,7 @@ import {
   Clock,
   Headset,
   Mail,
+  MessageCircle,
   MessageSquare,
   Phone,
   Send,
@@ -15,6 +16,7 @@ import {
 import { PublicLayout } from '../components/PublicLayout';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
+import { buildCustomServiceWhatsAppUrl, SUPPORT_EMAIL } from '../data/pricing';
 
 const SUPPORT_TOPICS = [
   'General Support',
@@ -173,10 +175,21 @@ export function ContactSupportPage() {
                   <div className="flex items-center gap-3">
                     <Mail className="w-4 h-4 text-[#00668A] shrink-0" aria-hidden="true" />
                     <a
-                      href="mailto:support@ohiscyberspace.com"
+                      href={`mailto:${SUPPORT_EMAIL}`}
                       className="text-[#00668A] font-medium hover:underline break-all"
                     >
-                      support@ohiscyberspace.com
+                      {SUPPORT_EMAIL}
+                    </a>
+                  </div>
+                  <div className="pt-1">
+                    <a
+                      href={buildCustomServiceWhatsAppUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D] transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                      <span>Chat on WhatsApp for Custom Enquiries</span>
                     </a>
                   </div>
                   <div className="flex items-start gap-3">

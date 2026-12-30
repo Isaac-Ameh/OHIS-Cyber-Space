@@ -142,8 +142,32 @@ export function calculateClientQuoteEstimate(params: {
 
 export const WHATSAPP_SUPPORT_PRIMARY = '2349113380413';
 export const WHATSAPP_SUPPORT_SECONDARY = '2349039799238';
+export const SUPPORT_EMAIL = 'ohisexceptionals@gmail.com';
 
 export function buildWhatsAppSupportUrl(message: string, secondary = false): string {
   const num = secondary ? WHATSAPP_SUPPORT_SECONDARY : WHATSAPP_SUPPORT_PRIMARY;
   return `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildCustomServiceWhatsAppUrl(serviceName?: string, detail?: string): string {
+  const trimmedService = serviceName?.trim();
+  const trimmedDetail = detail?.trim();
+  if (trimmedService && trimmedDetail) {
+    return buildWhatsAppSupportUrl(
+      `Hello OHIS Cyber Space, I would like a custom quote for "${trimmedService}" (${trimmedDetail}).`
+    );
+  }
+  if (trimmedService) {
+    return buildWhatsAppSupportUrl(
+      `Hello OHIS Cyber Space, I would like a custom quote for "${trimmedService}".`
+    );
+  }
+  if (trimmedDetail) {
+    return buildWhatsAppSupportUrl(
+      `Hello OHIS Cyber Space, I have a custom service enquiry regarding: ${trimmedDetail}`
+    );
+  }
+  return buildWhatsAppSupportUrl(
+    'Hello OHIS Cyber Space, I would like to make a custom service enquiry.'
+  );
 }

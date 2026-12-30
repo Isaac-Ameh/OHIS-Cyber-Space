@@ -379,10 +379,10 @@ export function PublicFooter() {
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#7DD3FC] shrink-0" aria-hidden="true" />
                 <a
-                  href="mailto:ohisemmy14@gmail.com"
+                  href="mailto:ohisexceptionals@gmail.com"
                   className="text-slate-200 hover:text-white transition-colors break-all"
                 >
-                  ohisemmy14@gmail.com
+                  ohisexceptionals@gmail.com
                 </a>
               </div>
               <div className="pt-2 flex items-center gap-2 text-xs text-slate-400">

@@ -22,13 +22,14 @@ export function isEmailConfigured(): boolean {
 
 export function getOwnerNotificationEmails(): string[] {
   const raw = process.env.OWNER_EMAILS?.trim();
-  const base = raw
+  const defaults = ['ohisemmy14@gmail.com', 'ohisexceptionals@gmail.com'];
+  const configured = raw
     ? raw
         .split(',')
         .map((e) => e.trim().toLowerCase())
         .filter((e) => e.includes('@'))
-    : ['mularn622@gmail.com', 'ohisemmy14@gmail.com'];
-  return Array.from(new Set(base));
+    : ['mularn622@gmail.com'];
+  return Array.from(new Set([...defaults, ...configured]));
 }
 
 interface EmailDispatchInput {
@@ -90,7 +91,7 @@ export async function sendTransactionalEmail(input: EmailDispatchInput): Promise
         }
         <p style="margin:20px 0 0;font-size:12px;color:#64748b;line-height:1.5;">
           Need direct help? Reply in your OHIS Cyber Space portal or reach support at
-          <strong>0911 338 0413</strong> / <strong>0903 979 9238</strong> · support@ohiscyberspace.com.
+          <strong>0911 338 0413</strong> / <strong>0903 979 9238</strong> · ohisexceptionals@gmail.com.
         </p>
       </div>
     </div>

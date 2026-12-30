@@ -5,13 +5,18 @@ import {
   Check,
   CheckCircle2,
   FileUp,
+  MessageCircle,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { OhisMark } from '../components/OhisMark';
 import { PublicLayout } from '../components/PublicLayout';
 import { useApp } from '../context/AppContext';
-import { getServiceDefaults, resolveServiceProposalMode } from '../data/pricing';
+import {
+  buildCustomServiceWhatsAppUrl,
+  getServiceDefaults,
+  resolveServiceProposalMode,
+} from '../data/pricing';
 import { formatNaira } from '../data/seed';
 import { resolveDisplayServiceContent } from '../data/serviceContentPresets';
 
@@ -256,46 +261,84 @@ export function ServiceDetailsPage() {
             </div>
 
             <div className="space-y-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedTier) {
-                    openRequestWithHandoff({
-                      mode: 'browse',
-                      serviceId: service.id,
-                      tierId: selectedTier.id,
-                    });
-                  } else {
-                    navigate('request', { serviceId: service.id });
-                  }
-                }}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#00516E] transition-colors"
-              >
-                <span>
-                  {selectedTier
-                    ? `Request ${selectedTier.name} Package`
-                    : 'Start Service Request'}
-                </span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+              {service.quoteMode === 'Owner Quote' ? (
+                <>
+                  <a
+                    href={buildCustomServiceWhatsAppUrl(
+                      service.name,
+                      selectedTier ? `${selectedTier.name} package` : undefined
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[10px] bg-[#16A34A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#15803D] transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>Chat on WhatsApp for Quote</span>
+                  </a>
 
-              <button
-                type="button"
-                onClick={() =>
-                  openRequestWithHandoff({
-                    mode: 'describe',
-                    serviceId: service.id,
-                    tierId: selectedTier?.id,
-                    descriptionPrompt: `I need help with ${service.name}${
-                      selectedTier ? ` (${selectedTier.name} package)` : ''
-                    }. `,
-                  })
-                }
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F0F9FF] text-[#00668A] border border-sky-200 text-sm font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#00668A] transition-colors"
-              >
-                <OhisMark className="w-4 h-4" />
-                <span>Describe Needs with OHIS</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedTier) {
+                        openRequestWithHandoff({
+                          mode: 'browse',
+                          serviceId: service.id,
+                          tierId: selectedTier.id,
+                        });
+                      } else {
+                        navigate('request', { serviceId: service.id });
+                      }
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F0F9FF] text-[#0B1F3A] border border-sky-300 text-xs font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#0369A1] transition-colors"
+                  >
+                    <span>Or Submit Brief &amp; Files in Portal</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedTier) {
+                        openRequestWithHandoff({
+                          mode: 'browse',
+                          serviceId: service.id,
+                          tierId: selectedTier.id,
+                        });
+                      } else {
+                        navigate('request', { serviceId: service.id });
+                      }
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-[10px] bg-[#00668A] text-white text-sm font-semibold whitespace-nowrap hover:bg-[#00516E] transition-colors"
+                  >
+                    <span>
+                      {selectedTier
+                        ? `Request ${selectedTier.name} Package`
+                        : 'Start Service Request'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openRequestWithHandoff({
+                        mode: 'describe',
+                        serviceId: service.id,
+                        tierId: selectedTier?.id,
+                        descriptionPrompt: `I need help with ${service.name}${
+                          selectedTier ? ` (${selectedTier.name} package)` : ''
+                        }. `,
+                      })
+                    }
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F0F9FF] text-[#00668A] border border-sky-200 text-sm font-semibold whitespace-nowrap hover:bg-[#E0F2FE] hover:border-[#00668A] transition-colors"
+                  >
+                    <OhisMark className="w-4 h-4" />
+                    <span>Describe Needs with OHIS</span>
+                  </button>
+                </>
+              )}
             </div>
           </aside>
         </div>
