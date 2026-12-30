@@ -4,9 +4,11 @@ import {
   checkClerkHealth,
   getClerkPublishableKey,
   isClerkConfigured,
+  isPrimaryOwnerEmail,
   isProtectedOwnerEmail,
   requireAuth,
   requireOwnerOnly,
+  requirePrimaryOwnerOnly,
   requireStaffOrOwner,
   resolveOptionalAuth,
   type AuthedRequest,
@@ -29,6 +31,7 @@ import {
   MAX_FILE_BYTES,
   ORDER_DOCUMENTS_BUCKET,
   ORDER_STAGES_LIST,
+  sanitizeCategoryPricingDefaults,
   sanitizeFileName,
   sanitizePricingTiers,
 } from './supabase.js';
@@ -2833,6 +2836,7 @@ export function createApiRouter(): Router {
         typeof req.body?.iconKey === 'string' && ALLOWED_ICON_KEYS.has(req.body.iconKey)
           ? req.body.iconKey
           : 'description';
+      const pricingDefaults = sanitizeCategoryPricingDefaults(req.body?.pricingDefaults);
 
       if (name.length < 2) {
         res.status(400).json({ error: 'Category name must be at least 2 characters.' });
@@ -2851,7 +2855,7 @@ export function createApiRouter(): Router {
           .select('id', { count: 'exact' })
           .limit(1);
 
-        const { error } = await supabase.from('service_categories').insert({
+        const baseRow: Record<string, unknown> = {
           id,
           name,
           display_title: displayTitle,
@@ -2861,7 +2865,18 @@ export function createApiRouter(): Router {
           icon_key: iconKey,
           sort_order: count ?? 8,
           is_active: true,
-        });
+        };
+
+        const insertRow: Record<string, unknown> = pricingDefaults
+          ? { ...baseRow, pricing_defaults: pricingDefaults }
+          : baseRow;
+
+        let { error } = await supabase.from('service_categories').insert(insertRow);
+
+        if (error && isMissingColumnError(error)) {
+          const retry = await supabase.from('service_categories').insert(baseRow);
+          error = retry.error;
+        }
 
         if (error) {
           if (error.code === '23505') {
@@ -2872,7 +2887,7 @@ export function createApiRouter(): Router {
         }
 
         invalidateCatalogueCache();
-        res.status(201).json({ ok: true, id, name });
+        res.status(201).json({ ok: true, id, name, pricingDefaults });
       } catch (err) {
         console.error('[POST /api/admin/categories Error]', err);
         res.status(500).json({
@@ -2960,30 +2975,43 @@ export function createApiRouter(): Router {
       if (typeof req.body?.isActive === 'boolean') {
         updates.is_active = req.body.isActive;
       }
+      const pricingDefaults = sanitizeCategoryPricingDefaults(req.body?.pricingDefaults);
+      const applyDefaultsToExistingServices = Boolean(req.body?.applyDefaultsToExistingServices);
+      const applyBasePriceToExisting = Boolean(req.body?.applyBasePriceToExisting);
 
       try {
-        let oldName: string | null = null;
-        if (requestedName) {
-          const { data: existingCat, error: fetchErr } = await supabase
-            .from('service_categories')
-            .select('id, name')
-            .eq('id', categoryId)
-            .maybeSingle();
-          if (fetchErr) throw fetchErr;
-          if (!existingCat) {
-            res.status(404).json({ error: 'Category not found.' });
-            return;
-          }
-          oldName = String(existingCat.name);
-          if (oldName !== requestedName) {
-            updates.name = requestedName;
-          }
+        const { data: existingCat, error: fetchErr } = await supabase
+          .from('service_categories')
+          .select('id, name')
+          .eq('id', categoryId)
+          .maybeSingle();
+        if (fetchErr) throw fetchErr;
+        if (!existingCat) {
+          res.status(404).json({ error: 'Category not found.' });
+          return;
         }
 
-        const { error } = await supabase
+        const oldName = String(existingCat.name);
+        if (requestedName && oldName !== requestedName) {
+          updates.name = requestedName;
+        }
+
+        const fullUpdates = pricingDefaults
+          ? { ...updates, pricing_defaults: pricingDefaults }
+          : updates;
+
+        let { error } = await supabase
           .from('service_categories')
-          .update(updates)
+          .update(fullUpdates)
           .eq('id', categoryId);
+
+        if (error && isMissingColumnError(error)) {
+          const retry = await supabase
+            .from('service_categories')
+            .update(updates)
+            .eq('id', categoryId);
+          error = retry.error;
+        }
 
         if (error) {
           if (error.code === '23505') {
@@ -2992,6 +3020,8 @@ export function createApiRouter(): Router {
           }
           throw error;
         }
+
+        const activeCategoryName = requestedName || oldName;
 
         // Cascade rename cleanly to all services attached to this category
         if (oldName && requestedName && oldName !== requestedName) {
@@ -3002,8 +3032,63 @@ export function createApiRouter(): Router {
           if (cascadeErr) throw cascadeErr;
         }
 
+        // Optional one-tap benchmark sync: push this category's pricing rules to all its services
+        let appliedServicesCount = 0;
+        if (applyDefaultsToExistingServices && pricingDefaults) {
+          const nowIso = new Date().toISOString();
+          const serviceRuleUpdate: Record<string, unknown> = {
+            quote_mode: pricingDefaults.quoteMode,
+            express_fee: pricingDefaults.expressFee,
+            per_page_price: pricingDefaults.perPagePrice,
+            complex_surcharge: pricingDefaults.complexSurcharge,
+            approval_required: pricingDefaults.approvalRequired,
+            allow_deposit: pricingDefaults.allowDeposit,
+            deposit_percent: pricingDefaults.depositPercent,
+            included_revisions: pricingDefaults.includedRevisions,
+            turnaround: pricingDefaults.turnaround,
+            updated_at: nowIso,
+          };
+          if (applyBasePriceToExisting) {
+            serviceRuleUpdate.base_price = pricingDefaults.basePrice;
+          }
+
+          let { data: updatedRows, error: applyErr } = await supabase
+            .from('services')
+            .update(serviceRuleUpdate)
+            .eq('category', activeCategoryName)
+            .select('id');
+
+          if (applyErr && isMissingColumnError(applyErr)) {
+            const minimalUpdate: Record<string, unknown> = {
+              quote_mode: pricingDefaults.quoteMode,
+              express_fee: pricingDefaults.expressFee,
+              turnaround: pricingDefaults.turnaround,
+              updated_at: nowIso,
+            };
+            if (applyBasePriceToExisting) {
+              minimalUpdate.base_price = pricingDefaults.basePrice;
+            }
+            const fb = await supabase
+              .from('services')
+              .update(minimalUpdate)
+              .eq('category', activeCategoryName)
+              .select('id');
+            updatedRows = fb.data;
+            applyErr = fb.error;
+          }
+
+          if (applyErr) throw applyErr;
+          appliedServicesCount = updatedRows?.length ?? 0;
+        }
+
         invalidateCatalogueCache();
-        res.json({ ok: true, renamedFrom: oldName, name: requestedName || oldName });
+        res.json({
+          ok: true,
+          renamedFrom: oldName,
+          name: activeCategoryName,
+          pricingDefaults,
+          appliedServicesCount,
+        });
       } catch (err) {
         console.error('[PATCH /api/admin/categories Error]', err);
         res.status(500).json({ error: 'Could not update category.' });
@@ -4456,11 +4541,11 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Owner-only team role management (Proposal Section 10.9)
+  // Primary-Owner-only team role management: only ohisemmy14@gmail.com can promote/demote/remove Admins or Staff
   router.patch(
     '/admin/team/:clerkUserId/role',
     requireAuth,
-    requireOwnerOnly,
+    requirePrimaryOwnerOnly,
     async (req: AuthedRequest, res) => {
       const supabase = requireSupabase(res);
       if (!supabase) return;
@@ -4474,7 +4559,7 @@ export function createApiRouter(): Router {
       }
 
       if (targetId === req.authProfile?.clerkUserId) {
-        res.status(400).json({ error: 'You cannot change your own owner role.' });
+        res.status(400).json({ error: 'You cannot change your own Primary Owner role.' });
         return;
       }
 
@@ -4491,10 +4576,9 @@ export function createApiRouter(): Router {
           return;
         }
 
-        if (isProtectedOwnerEmail(String(target.email)) && newRole !== 'owner') {
+        if (isPrimaryOwnerEmail(String(target.email)) && newRole !== 'owner') {
           res.status(400).json({
-            error:
-              'This email is configured as a primary owner in OWNER_EMAILS and cannot be demoted here.',
+            error: 'The Primary Owner account cannot be demoted or removed.',
           });
           return;
         }
@@ -4700,9 +4784,17 @@ export function createApiRouter(): Router {
         typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 100) : '';
       const role = req.body?.role === 'owner' ? 'owner' : 'staff';
       const specialties = sanitizeSpecialties(req.body?.specialties);
+      const callerIsPrimaryOwner = isPrimaryOwnerEmail(req.authProfile!.email);
 
       if (!isValidEmailAddress(email)) {
         res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+
+      if (role === 'owner' && !callerIsPrimaryOwner) {
+        res.status(403).json({
+          error: 'Only the Primary Owner can add or promote another Admin / Co-Owner.',
+        });
         return;
       }
 
@@ -4715,8 +4807,14 @@ export function createApiRouter(): Router {
           .maybeSingle();
 
         if (existingProfile) {
-          if (isProtectedOwnerEmail(email) && role !== 'owner') {
-            res.status(400).json({ error: 'Primary owner emails cannot be demoted to staff.' });
+          if (isPrimaryOwnerEmail(email) && role !== 'owner') {
+            res.status(400).json({ error: 'The Primary Owner account cannot be demoted to staff.' });
+            return;
+          }
+          if (existingProfile.role === 'owner' && !callerIsPrimaryOwner) {
+            res.status(403).json({
+              error: 'Only the Primary Owner can modify or remove an Admin account.',
+            });
             return;
           }
           const baseUpd = { role, updated_at: nowIso };
@@ -4793,7 +4891,7 @@ export function createApiRouter(): Router {
     }
   );
 
-  // Owner-only: Revoke a pending staff invite
+  // Revoke a pending staff/admin invite (Co-Owner invites restricted to Primary Owner)
   router.delete(
     '/admin/team/invites/:inviteId',
     requireAuth,
@@ -4803,6 +4901,19 @@ export function createApiRouter(): Router {
       if (!supabase) return;
 
       try {
+        const { data: inv } = await supabase
+          .from('staff_invites')
+          .select('id, role')
+          .eq('id', req.params.inviteId)
+          .maybeSingle();
+
+        if (inv?.role === 'owner' && !isPrimaryOwnerEmail(req.authProfile!.email)) {
+          res.status(403).json({
+            error: 'Only the Primary Owner can revoke an Admin / Co-Owner invite.',
+          });
+          return;
+        }
+
         const { error } = await supabase
           .from('staff_invites')
           .delete()

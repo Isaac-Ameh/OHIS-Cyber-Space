@@ -67,50 +67,94 @@ export function ServiceEditorModal({
   onOpenNewCategory,
 }: ServiceEditorModalProps) {
   const isEditing = Boolean(initialService);
+  const initialCategoryName =
+    initialService?.category ??
+    (defaultCategory && defaultCategory !== 'All Categories' ? defaultCategory : undefined) ??
+    categories[0]?.name ??
+    'Typing & Documents';
+  const initialCatDefaults = !isEditing
+    ? categories.find((c) => c.name === initialCategoryName)?.pricingDefaults
+    : undefined;
+
   const [name, setName] = useState(initialService?.name ?? '');
   const [shortSubtitle, setShortSubtitle] = useState(initialService?.shortSubtitle ?? '');
-  const [category, setCategory] = useState(
-    initialService?.category ??
-      (defaultCategory && defaultCategory !== 'All Categories' ? defaultCategory : undefined) ??
-      categories[0]?.name ??
-      'Typing & Documents'
-  );
+  const [category, setCategory] = useState(initialCategoryName);
   const [quoteMode, setQuoteMode] = useState<QuoteMode>(
-    initialService?.quoteMode ?? 'Automatic'
+    initialService?.quoteMode ?? initialCatDefaults?.quoteMode ?? 'Automatic'
   );
-  const [basePrice, setBasePrice] = useState(String(initialService?.basePrice ?? 5000));
-  const [expressFee, setExpressFee] = useState(String(initialService?.expressFee ?? 2000));
+  const [basePrice, setBasePrice] = useState(
+    String(initialService?.basePrice ?? initialCatDefaults?.basePrice ?? 5000)
+  );
+  const [expressFee, setExpressFee] = useState(
+    String(initialService?.expressFee ?? initialCatDefaults?.expressFee ?? 2000)
+  );
   const [expressLabel, setExpressLabel] = useState(
     initialService?.expressLabel ?? 'Express Priority Delivery'
   );
-  const [turnaround, setTurnaround] = useState(initialService?.turnaround ?? '24h Turnaround');
+  const [turnaround, setTurnaround] = useState(
+    initialService?.turnaround ?? initialCatDefaults?.turnaround ?? '24h Turnaround'
+  );
   const [turnaroundHours, setTurnaroundHours] = useState(
     String(initialService?.turnaroundHours ?? 24)
   );
   const [perPagePrice, setPerPagePrice] = useState(
-    String(initialService?.perPagePrice ?? (initialService?.quoteMode === 'Per-Page' ? 150 : 0))
+    String(
+      initialService?.perPagePrice ??
+        initialCatDefaults?.perPagePrice ??
+        (initialService?.quoteMode === 'Per-Page' ? 150 : 0)
+    )
   );
   const [complexSurcharge, setComplexSurcharge] = useState(
-    String(initialService?.complexSurcharge ?? 2000)
+    String(initialService?.complexSurcharge ?? initialCatDefaults?.complexSurcharge ?? 2000)
   );
   const [approvalRequired, setApprovalRequired] = useState(
-    Boolean(initialService?.approvalRequired)
+    initialService
+      ? Boolean(initialService.approvalRequired)
+      : Boolean(initialCatDefaults?.approvalRequired)
   );
   const [allowDeposit, setAllowDeposit] = useState(
     initialService?.allowDeposit !== undefined
       ? Boolean(initialService.allowDeposit)
+      : initialCatDefaults
+      ? Boolean(initialCatDefaults.allowDeposit)
       : (initialService?.basePrice ?? 5000) >= 10000
   );
   const [depositPercent, setDepositPercent] = useState(
-    String(initialService?.depositPercent ?? 50)
+    String(initialService?.depositPercent ?? initialCatDefaults?.depositPercent ?? 50)
   );
   const [includedRevisions, setIncludedRevisions] = useState(
-    String(initialService?.includedRevisions ?? 2)
+    String(initialService?.includedRevisions ?? initialCatDefaults?.includedRevisions ?? 2)
   );
   const [revisionPolicy, setRevisionPolicy] = useState(
     initialService?.revisionPolicy ??
       'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.'
   );
+  const [appliedDefaultsCategory, setAppliedDefaultsCategory] = useState<string | null>(
+    initialCatDefaults ? initialCategoryName : null
+  );
+
+  const handleCategoryChange = (nextCategoryName: string) => {
+    setCategory(nextCategoryName);
+    if (!isEditing) {
+      const cat = categories.find((c) => c.name === nextCategoryName);
+      if (cat?.pricingDefaults) {
+        const d = cat.pricingDefaults;
+        setQuoteMode(d.quoteMode);
+        setBasePrice(String(d.basePrice));
+        setExpressFee(String(d.expressFee));
+        setPerPagePrice(String(d.perPagePrice));
+        setComplexSurcharge(String(d.complexSurcharge));
+        setTurnaround(d.turnaround);
+        setApprovalRequired(d.approvalRequired);
+        setAllowDeposit(d.allowDeposit);
+        setDepositPercent(String(d.depositPercent));
+        setIncludedRevisions(String(d.includedRevisions));
+        setAppliedDefaultsCategory(nextCategoryName);
+      } else {
+        setAppliedDefaultsCategory(null);
+      }
+    }
+  };
   const resolvedInitial = initialService ? resolveDisplayServiceContent(initialService) : null;
   const [description, setDescription] = useState(resolvedInitial?.description ?? '');
   const [iconKey, setIconKey] = useState<ServiceIconKey>(
@@ -445,7 +489,7 @@ export function ServiceEditorModal({
               </div>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => handleCategoryChange(e.target.value)}
                 className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 bg-white text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]/30"
               >
                 {categories.map((cat) => (
@@ -457,6 +501,11 @@ export function ServiceEditorModal({
                   <option value={category}>{category}</option>
                 )}
               </select>
+              {!isEditing && appliedDefaultsCategory && (
+                <span className="text-[11px] font-medium text-[#0369A1]">
+                  Pre-filled from &ldquo;{appliedDefaultsCategory}&rdquo; pricing defaults.
+                </span>
+              )}
             </div>
 
             <label className="flex flex-col gap-1.5">

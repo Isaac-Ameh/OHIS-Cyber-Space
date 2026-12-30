@@ -28,6 +28,22 @@ export type ServiceIconKey =
   | 'analytics'
   | 'mail';
 
+export type QuoteMode = 'Automatic' | 'Per-Page' | 'Owner Quote';
+export type ProposalQuotationMode = 'Automatic' | 'Requires Approval' | 'Owner-Managed';
+
+export interface CategoryPricingDefaults {
+  quoteMode: QuoteMode;
+  basePrice: number;
+  expressFee: number;
+  perPagePrice: number;
+  complexSurcharge: number;
+  approvalRequired: boolean;
+  allowDeposit: boolean;
+  depositPercent: number;
+  includedRevisions: number;
+  turnaround: string;
+}
+
 export interface ServiceCategoryItem {
   id: string;
   name: string;
@@ -38,10 +54,8 @@ export interface ServiceCategoryItem {
   iconKey: ServiceIconKey;
   sortOrder?: number;
   isActive?: boolean;
+  pricingDefaults?: CategoryPricingDefaults;
 }
-
-export type QuoteMode = 'Automatic' | 'Per-Page' | 'Owner Quote';
-export type ProposalQuotationMode = 'Automatic' | 'Requires Approval' | 'Owner-Managed';
 
 export interface ServiceAddon {
   id: string;
@@ -279,6 +293,7 @@ export interface UserProfile {
   fullName: string;
   avatarUrl: string | null;
   role: UserRole;
+  isPrimaryOwner?: boolean;
   specialties?: string[];
 }
 

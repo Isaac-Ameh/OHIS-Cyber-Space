@@ -19,6 +19,7 @@ import {
 import type {
   BulkImportServiceRow,
   BulkImportSummary,
+  CategoryPricingDefaults,
   ChatMessage,
   CustomerSummary,
   EscalationItem,
@@ -78,6 +79,7 @@ interface AppContextValue extends PersistedState {
   currentUserProfile: UserProfile | null;
   isAdminUser: boolean;
   isOwnerUser: boolean;
+  isPrimaryOwnerUser: boolean;
   tiersSchemaPending: boolean;
   dismissTiersSchemaNotice: () => void;
   dispatchSchemaPending: boolean;
@@ -166,7 +168,10 @@ interface AppContextValue extends PersistedState {
   ) => Promise<boolean>;
   adminUpdateCategory: (
     categoryId: string,
-    updates: Partial<Omit<ServiceCategoryItem, 'id'>>
+    updates: Partial<Omit<ServiceCategoryItem, 'id'>> & {
+      applyDefaultsToExistingServices?: boolean;
+      applyBasePriceToExisting?: boolean;
+    }
   ) => Promise<boolean>;
   adminDeleteCategory: (
     categoryId: string,
@@ -622,12 +627,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLiveStaffInvites(Array.isArray(data.staffInvites) ? data.staffInvites : []);
         setDispatchSchemaPending(Boolean(data.dispatchSchemaPending));
         setWorkspaceSynced(true);
+        let localDefaultsMap: Record<string, CategoryPricingDefaults> = {};
+        try {
+          const saved = window.localStorage.getItem('ohis_category_pricing_defaults_v1');
+          if (saved) localDefaultsMap = JSON.parse(saved) as Record<string, CategoryPricingDefaults>;
+        } catch {
+          localDefaultsMap = {};
+        }
+
+        const rawCategories =
+          Array.isArray(data.categories) && data.categories.length > 0
+            ? data.categories
+            : CATEGORY_SUMMARIES;
+        const mergedCategories = rawCategories.map((cat) => ({
+          ...cat,
+          pricingDefaults: cat.pricingDefaults ?? localDefaultsMap[cat.id] ?? localDefaultsMap[cat.name],
+        }));
+
         setBackendError(null);
         setState({
-          categories:
-            Array.isArray(data.categories) && data.categories.length > 0
-              ? data.categories
-              : CATEGORY_SUMMARIES,
+          categories: mergedCategories,
           services: data.services.length > 0 ? data.services : INITIAL_SERVICES,
           orders: data.orders,
           quotations: data.quotations,
@@ -2103,14 +2122,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const persistLocalCategoryDefaults = useCallback(
+    (categoryKey: string, categoryName: string, defaults?: CategoryPricingDefaults) => {
+      if (!defaults) return;
+      try {
+        const raw = window.localStorage.getItem('ohis_category_pricing_defaults_v1');
+        const map = raw ? (JSON.parse(raw) as Record<string, CategoryPricingDefaults>) : {};
+        map[categoryKey] = defaults;
+        if (categoryName) map[categoryName] = defaults;
+        window.localStorage.setItem('ohis_category_pricing_defaults_v1', JSON.stringify(map));
+      } catch {
+        // Ignore storage quota issues
+      }
+    },
+    []
+  );
+
   const adminCreateCategory: AppContextValue['adminCreateCategory'] = useCallback(
     async (category) => {
       if (isLiveBackend) {
         try {
-          await authFetch('/api/admin/categories', {
+          const res = (await authFetch('/api/admin/categories', {
             method: 'POST',
             body: JSON.stringify(category),
-          });
+          })) as { id?: string };
+          if (category.pricingDefaults) {
+            persistLocalCategoryDefaults(res.id || category.name, category.name, category.pricingDefaults);
+          }
           await refreshWorkspace();
           showToast(`Created category "${category.name}".`, 'success');
           return true;
@@ -2134,6 +2172,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sortOrder: state.categories.length,
         isActive: true,
       };
+      if (category.pricingDefaults) {
+        persistLocalCategoryDefaults(newCat.id, newCat.name, category.pricingDefaults);
+      }
       setState((prev) => ({
         ...prev,
         categories: [...prev.categories, newCat],
@@ -2141,19 +2182,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`Created category "${category.name}".`, 'success');
       return true;
     },
-    [isLiveBackend, authFetch, refreshWorkspace, showToast, state.categories]
+    [
+      isLiveBackend,
+      authFetch,
+      refreshWorkspace,
+      showToast,
+      state.categories,
+      persistLocalCategoryDefaults,
+    ]
   );
 
   const adminUpdateCategory: AppContextValue['adminUpdateCategory'] = useCallback(
     async (categoryId, updates) => {
       if (isLiveBackend) {
         try {
-          await authFetch(`/api/admin/categories/${encodeURIComponent(categoryId)}`, {
+          const res = (await authFetch(`/api/admin/categories/${encodeURIComponent(categoryId)}`, {
             method: 'PATCH',
             body: JSON.stringify(updates),
-          });
+          })) as { appliedServicesCount?: number; name?: string };
+          if (updates.pricingDefaults) {
+            persistLocalCategoryDefaults(
+              categoryId,
+              res.name || updates.name || '',
+              updates.pricingDefaults
+            );
+          }
           await refreshWorkspace();
-          showToast('Category updated.', 'success');
+          const appliedCount = Number(res.appliedServicesCount ?? 0);
+          showToast(
+            updates.applyDefaultsToExistingServices && appliedCount > 0
+              ? `Category updated and pricing rules applied to ${appliedCount} service${
+                  appliedCount === 1 ? '' : 's'
+                }.`
+              : 'Category and pricing defaults saved.',
+            'success'
+          );
           return true;
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Could not update category.', 'warning');
@@ -2161,25 +2224,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const {
+        applyDefaultsToExistingServices,
+        applyBasePriceToExisting,
+        ...categoryFields
+      } = updates;
+      if (categoryFields.pricingDefaults) {
+        persistLocalCategoryDefaults(
+          categoryId,
+          categoryFields.name || '',
+          categoryFields.pricingDefaults
+        );
+      }
+
       setState((prev) => {
         const target = prev.categories.find((c) => c.id === categoryId);
         const oldName = target?.name;
-        const newName = updates.name?.trim();
+        const newName = categoryFields.name?.trim() || oldName || '';
+        const defs = categoryFields.pricingDefaults;
         return {
           ...prev,
           categories: prev.categories.map((c) =>
-            c.id === categoryId ? { ...c, ...updates, name: newName || c.name } : c
+            c.id === categoryId ? { ...c, ...categoryFields, name: newName || c.name } : c
           ),
-          services:
-            oldName && newName && oldName !== newName
-              ? prev.services.map((s) => (s.category === oldName ? { ...s, category: newName } : s))
-              : prev.services,
+          services: prev.services.map((s) => {
+            const belongsToCat = oldName ? s.category === oldName : false;
+            if (!belongsToCat) return s;
+            const renamed = newName && oldName && oldName !== newName ? { ...s, category: newName } : s;
+            if (!applyDefaultsToExistingServices || !defs) return renamed;
+            return {
+              ...renamed,
+              quoteMode: defs.quoteMode,
+              expressFee: defs.expressFee,
+              perPagePrice: defs.perPagePrice,
+              complexSurcharge: defs.complexSurcharge,
+              approvalRequired: defs.approvalRequired,
+              allowDeposit: defs.allowDeposit,
+              depositPercent: defs.depositPercent,
+              includedRevisions: defs.includedRevisions,
+              turnaround: defs.turnaround,
+              basePrice: applyBasePriceToExisting ? defs.basePrice : renamed.basePrice,
+            };
+          }),
         };
       });
-      showToast('Category updated.', 'success');
+      showToast(
+        applyDefaultsToExistingServices
+          ? 'Category updated and pricing rules applied to all services in this category.'
+          : 'Category and pricing defaults saved.',
+        'success'
+      );
       return true;
     },
-    [isLiveBackend, authFetch, refreshWorkspace, showToast]
+    [isLiveBackend, authFetch, refreshWorkspace, showToast, persistLocalCategoryDefaults]
   );
 
   const adminDeleteCategory: AppContextValue['adminDeleteCategory'] = useCallback(
@@ -3116,6 +3213,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     currentUserProfile,
     isAdminUser,
     isOwnerUser,
+    isPrimaryOwnerUser: isLiveBackend
+      ? Boolean(
+          currentUserProfile?.isPrimaryOwner ||
+            currentUserProfile?.email?.trim().toLowerCase() === 'ohisemmy14@gmail.com'
+        )
+      : true,
     tiersSchemaPending,
     dismissTiersSchemaNotice,
     dispatchSchemaPending,

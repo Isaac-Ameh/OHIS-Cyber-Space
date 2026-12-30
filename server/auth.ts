@@ -10,6 +10,7 @@ export interface AuthenticatedProfile {
   fullName: string;
   avatarUrl: string | null;
   role: UserRole;
+  isPrimaryOwner: boolean;
   specialties?: string[];
 }
 
@@ -17,7 +18,8 @@ export interface AuthedRequest extends Request {
   authProfile?: AuthenticatedProfile;
 }
 
-const PROTECTED_OWNER_EMAILS = ['mularn622@gmail.com', 'ohisemmy14@gmail.com'] as const;
+const PRIMARY_OWNER_EMAIL = 'ohisemmy14@gmail.com';
+const INITIAL_REMOVABLE_ADMIN_EMAILS = new Set<string>(['mularn622@gmail.com']);
 
 function cleanEnvValue(raw: string | undefined): string {
   if (!raw) return '';
@@ -56,8 +58,12 @@ export function isClerkConfigured(): boolean {
   );
 }
 
-function getOwnerEmailSet(): Set<string> {
-  const emails = new Set<string>(PROTECTED_OWNER_EMAILS);
+export function isPrimaryOwnerEmail(email: string): boolean {
+  return email.trim().toLowerCase() === PRIMARY_OWNER_EMAIL;
+}
+
+function getInitialAdminEmailSet(): Set<string> {
+  const emails = new Set<string>([PRIMARY_OWNER_EMAIL, ...INITIAL_REMOVABLE_ADMIN_EMAILS]);
   const configured = cleanEnvValue(process.env.OWNER_EMAILS);
   if (configured) {
     for (const item of configured.split(',')) {
@@ -202,8 +208,8 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
     'OHIS Cyber Space Customer';
   const avatarUrl = clerkUser.imageUrl || null;
 
-  const ownerEmails = getOwnerEmailSet();
-  let role: UserRole = ownerEmails.has(normalizedEmail) ? 'owner' : 'customer';
+  const initialAdmins = getInitialAdminEmailSet();
+  let role: UserRole = initialAdmins.has(normalizedEmail) ? 'owner' : 'customer';
   let specialties: string[] = [];
 
   const supabase = getSupabaseAdmin();
@@ -254,10 +260,16 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
         .slice(0, 8);
     }
 
-    if (ownerEmails.has(normalizedEmail)) {
+    const isPrimary = isPrimaryOwnerEmail(normalizedEmail);
+    const initialAdmins = getInitialAdminEmailSet();
+
+    if (isPrimary) {
       role = 'owner';
-    } else if (existingById?.role === 'owner' || existingById?.role === 'staff') {
+    } else if (existingById?.role === 'owner' || existingById?.role === 'staff' || existingById?.role === 'customer') {
+      // Respect the exact role stored in the database so the Primary Owner can demote/remove any other admin
       role = existingById.role;
+    } else if (initialAdmins.has(normalizedEmail)) {
+      role = 'owner';
     }
 
     // Check if this email has a pre-approved staff invite from the Owner
@@ -271,7 +283,7 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
 
       if (!invErr && inviteRow) {
         matchedInviteId = String(inviteRow.id);
-        if (!ownerEmails.has(normalizedEmail)) {
+        if (!isPrimary) {
           if (inviteRow.role === 'owner' || inviteRow.role === 'staff') {
             role = inviteRow.role;
           }
@@ -327,7 +339,12 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
           .maybeSingle();
 
         if (existingByEmail) {
-          if (!ownerEmails.has(normalizedEmail) && (existingByEmail.role === 'owner' || existingByEmail.role === 'staff')) {
+          if (
+            !isPrimaryOwnerEmail(normalizedEmail) &&
+            (existingByEmail.role === 'owner' ||
+              existingByEmail.role === 'staff' ||
+              existingByEmail.role === 'customer')
+          ) {
             role = existingByEmail.role;
           }
           // Update the legacy profile email to avoid blocking this fresh Clerk ID, then upsert cleanly
@@ -365,6 +382,7 @@ async function resolveAndSyncProfile(clerkUserId: string): Promise<Authenticated
     fullName,
     avatarUrl,
     role,
+    isPrimaryOwner: isPrimaryOwnerEmail(normalizedEmail),
     specialties,
   };
 }
@@ -451,7 +469,7 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
 }
 
 export function isProtectedOwnerEmail(email: string): boolean {
-  return getOwnerEmailSet().has(email.trim().toLowerCase());
+  return isPrimaryOwnerEmail(email);
 }
 
 export function requireStaffOrOwner(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -469,7 +487,18 @@ export function requireStaffOrOwner(req: AuthedRequest, res: Response, next: Nex
 export function requireOwnerOnly(req: AuthedRequest, res: Response, next: NextFunction) {
   if (req.authProfile?.role !== 'owner') {
     res.status(403).json({
-      error: 'Owner access required. Only the OHIS Cyber Space owner can manage team roles.',
+      error: 'Owner access required. Only the OHIS Cyber Space owner can perform this action.',
+    });
+    return;
+  }
+  next();
+}
+
+export function requirePrimaryOwnerOnly(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.authProfile || !isPrimaryOwnerEmail(req.authProfile.email)) {
+    res.status(403).json({
+      error:
+        'Primary Owner access required. Only the Primary Owner (ohisemmy14@gmail.com) can promote, demote, or remove Admins and team roles.',
     });
     return;
   }

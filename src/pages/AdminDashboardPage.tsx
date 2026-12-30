@@ -116,6 +116,7 @@ export function AdminDashboardPage() {
     staffInvites,
     currentUserProfile,
     isOwnerUser,
+    isPrimaryOwnerUser,
     tiersSchemaPending,
     dismissTiersSchemaNotice,
     dispatchSchemaPending,
@@ -157,67 +158,7 @@ export function AdminDashboardPage() {
     adminInviteStaff,
     adminRevokeStaffInvite,
   } = useApp();
-  const { clerkConfigured, isSignedIn, paystackConfigured, emailConfigured, getToken } = useAppAuth();
-  const [paystackTesting, setPaystackTesting] = useState(false);
-  const [paystackCheckResult, setPaystackCheckResult] = useState<{
-    connected: boolean;
-    mode: 'live' | 'test' | 'unconfigured';
-    webhookUrl: string;
-    message: string;
-  } | null>(null);
-  const [webhookCopied, setWebhookCopied] = useState(false);
-
-  const defaultPaystackWebhookUrl = `${
-    typeof window !== 'undefined' && window.location.origin.startsWith('http')
-      ? window.location.origin
-      : 'https://ohiscyberspace.com.ng'
-  }/api/payments/paystack/webhook`;
-
-  const handleTestPaystackConnection = async () => {
-    setPaystackTesting(true);
-    try {
-      const token = await getToken();
-      const headers: Record<string, string> = {};
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch('/api/admin/paystack-status', { headers });
-      const data = (await res.json().catch(() => ({}))) as {
-        connected?: boolean;
-        mode?: 'live' | 'test' | 'unconfigured';
-        webhookUrl?: string;
-        message?: string;
-        error?: string;
-      };
-      setPaystackCheckResult({
-        connected: Boolean(data.connected),
-        mode: data.mode || (paystackConfigured ? 'live' : 'unconfigured'),
-        webhookUrl: data.webhookUrl || defaultPaystackWebhookUrl,
-        message:
-          data.message ||
-          data.error ||
-          (res.ok
-            ? 'Paystack status checked.'
-            : 'Sign in with your Owner account on the live deployment to test Paystack.'),
-      });
-    } catch {
-      setPaystackCheckResult({
-        connected: false,
-        mode: paystackConfigured ? 'live' : 'unconfigured',
-        webhookUrl: defaultPaystackWebhookUrl,
-        message: 'Could not reach the Paystack verification endpoint right now.',
-      });
-    } finally {
-      setPaystackTesting(false);
-    }
-  };
-
-  const handleCopyWebhookUrl = () => {
-    const url = paystackCheckResult?.webhookUrl || defaultPaystackWebhookUrl;
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(url);
-      setWebhookCopied(true);
-      window.setTimeout(() => setWebhookCopied(false), 2500);
-    }
-  };
+  const { clerkConfigured, isSignedIn, paystackConfigured, emailConfigured } = useAppAuth();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -2242,7 +2183,7 @@ export function AdminDashboardPage() {
                 </div>
 
                 <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                  <p className="text-xs font-semibold text-slate-500">Live Integrations</p>
+                  <p className="text-xs font-semibold text-slate-500">Payment &amp; Email Status</p>
                   <div className="mt-2.5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-600">Paystack Checkout</span>
@@ -2251,7 +2192,7 @@ export function AdminDashboardPage() {
                           paystackConfigured ? 'text-[#16A34A]' : 'text-[#D97706]'
                         }`}
                       >
-                        {paystackConfigured ? 'Live Key Active' : 'Preview Mode'}
+                        {paystackConfigured ? 'Active' : 'Not Connected'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -2261,7 +2202,7 @@ export function AdminDashboardPage() {
                           emailConfigured ? 'text-[#16A34A]' : 'text-[#D97706]'
                         }`}
                       >
-                        {emailConfigured ? 'Resend Active' : 'Add RESEND_API_KEY'}
+                        {emailConfigured ? 'Active' : 'Not Enabled'}
                       </span>
                     </div>
                   </div>
@@ -2426,12 +2367,12 @@ export function AdminDashboardPage() {
                         </label>
                         <select
                           id="staff-invite-role"
-                          value={inviteRole}
+                          value={isPrimaryOwnerUser ? inviteRole : 'staff'}
                           onChange={(e) => setInviteRole(e.target.value as 'staff' | 'owner')}
                           className="w-full px-3 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
                         >
                           <option value="staff">Staff Specialist</option>
-                          <option value="owner">Co-Owner</option>
+                          {isPrimaryOwnerUser && <option value="owner">Admin / Co-Owner</option>}
                         </select>
                       </div>
                     </div>
@@ -2582,7 +2523,7 @@ export function AdminDashboardPage() {
                     <tbody className="divide-y divide-slate-100 text-sm">
                       {teamMembers.map((member) => {
                         const isSelf = member.clerkUserId === currentUserProfile?.clerkUserId;
-                        const locked = isSelf || member.isProtectedOwner || !isOwnerRole;
+                        const locked = isSelf || member.isProtectedOwner || !isPrimaryOwnerUser;
                         const isTeamStaffOrOwner =
                           member.role === 'staff' || member.role === 'owner';
                         const activeLoad =
@@ -2607,8 +2548,11 @@ export function AdminDashboardPage() {
                                     : 'text-slate-500'
                                 }`}
                               >
-                                {member.role}
-                                {member.isProtectedOwner ? ' · Primary' : ''}
+                                {member.isProtectedOwner
+                                  ? 'Primary Owner'
+                                  : member.role === 'owner'
+                                  ? 'Admin'
+                                  : member.role}
                               </span>
                             </td>
                             <td className="px-5 py-3.5">
@@ -2697,7 +2641,11 @@ export function AdminDashboardPage() {
                             <td className="px-5 py-3.5 text-right whitespace-nowrap">
                               {locked ? (
                                 <span className="text-xs text-slate-400">
-                                  {isSelf ? 'Current account' : 'Protected'}
+                                  {member.isProtectedOwner
+                                    ? 'Primary Owner'
+                                    : isSelf
+                                    ? 'Current account'
+                                    : 'Primary Owner only'}
                                 </span>
                               ) : (
                                 <select
@@ -2711,9 +2659,9 @@ export function AdminDashboardPage() {
                                   }
                                   className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-[#0B192C] focus:border-[#00668A] focus:outline-none"
                                 >
-                                  <option value="customer">Customer</option>
+                                  <option value="customer">Customer (Remove Access)</option>
                                   <option value="staff">Staff</option>
-                                  <option value="owner">Owner</option>
+                                  <option value="owner">Admin</option>
                                 </select>
                               )}
                             </td>
@@ -2723,106 +2671,6 @@ export function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
-              </section>
-
-              {isOwnerUser && (
-                <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h2 className="font-display text-base font-bold text-[#0B192C]">
-                        Paystack Live Checkout &amp; Webhook Readiness
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                        Managed securely via <span className="font-mono text-[#00668A]">PAYSTACK_SECRET_KEY</span> in Vercel Environment Variables — paste your live key from your phone, redeploy, then tap verify below.
-                      </p>
-                    </div>
-                    <span
-                      className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
-                        paystackCheckResult
-                          ? paystackCheckResult.connected
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
-                          : paystackConfigured
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
-                      }`}
-                    >
-                      {paystackCheckResult
-                        ? paystackCheckResult.connected
-                          ? paystackCheckResult.mode === 'live'
-                            ? 'Live Paystack Verified'
-                            : 'Test Key Verified'
-                          : paystackCheckResult.mode === 'unconfigured'
-                          ? 'Not Set in Vercel'
-                          : 'Key Check Failed'
-                        : paystackConfigured
-                        ? 'Key Detected'
-                        : 'Preview Mode'}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl bg-[#F4FAFF] border border-sky-200 p-3.5 space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#0369A1]">
-                      Paystack Webhook URL (Paste in Paystack Dashboard → API Keys &amp; Webhooks)
-                    </p>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <code className="text-xs font-mono text-[#0B1F3A] break-all">
-                        {paystackCheckResult?.webhookUrl || defaultPaystackWebhookUrl}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={handleCopyWebhookUrl}
-                        className="px-3 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-semibold text-[#0B1F3A] hover:border-[#0369A1] shrink-0"
-                      >
-                        {webhookCopied ? 'Copied!' : 'Copy Webhook URL'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {paystackCheckResult && (
-                    <div
-                      className={`rounded-xl px-4 py-3 text-xs font-medium border ${
-                        paystackCheckResult.connected
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                          : 'bg-amber-50 border-amber-200 text-amber-900'
-                      }`}
-                    >
-                      {paystackCheckResult.message}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <p className="text-xs text-slate-500">
-                      Supports Debit Cards, Bank Transfer, USSD, and Mobile Money with automatic receipt verification.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleTestPaystackConnection()}
-                      disabled={paystackTesting}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-semibold hover:bg-[#132E54] disabled:opacity-55 transition-colors"
-                    >
-                      <span>{paystackTesting ? 'Verifying...' : 'Test Paystack Connection'}</span>
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-2">
-                <h2 className="font-display text-base font-bold text-[#0B192C]">
-                  Primary Owner Handover
-                </h2>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Owner privileges are enforced server-side from your{' '}
-                  <span className="font-mono text-xs bg-[#F0F9FF] text-[#00668A] px-1.5 py-0.5 rounded">
-                    OWNER_EMAILS
-                  </span>{' '}
-                  environment variable (currently configured for{' '}
-                  <span className="font-mono text-xs text-[#0B192C]">mularn622@gmail.com</span> and{' '}
-                  <span className="font-mono text-xs text-[#0B192C]">ohisemmy14@gmail.com</span>).
-                  To update primary owners anytime, edit{' '}
-                  <span className="font-mono text-xs">OWNER_EMAILS</span> in Settings &gt; Secrets —
-                  no code edits required.
-                </p>
               </section>
             </div>
           )}

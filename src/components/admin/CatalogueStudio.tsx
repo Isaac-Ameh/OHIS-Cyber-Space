@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -132,6 +132,17 @@ export function CatalogueStudio({
     [sortedCategories, effectiveCategoryName]
   );
 
+  // Auto-sync Quick-Add Service defaults when switching categories or updating category pricing benchmarks
+  useEffect(() => {
+    const defaults = activeCategoryObj?.pricingDefaults;
+    if (!defaults) return;
+    setQuickSrvMode(defaults.quoteMode);
+    if (defaults.turnaround) {
+      setQuickSrvTurnaround(defaults.turnaround);
+    }
+    setQuickSrvPrice((prev) => (prev.trim() === '' && defaults.basePrice > 0 ? String(defaults.basePrice) : prev));
+  }, [activeCategoryObj?.id, activeCategoryObj?.pricingDefaults]);
+
   const serviceCountsByCategory = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of services) {
@@ -206,39 +217,54 @@ export function CatalogueStudio({
 
     if (trimmedName.length < 2 || !Number.isFinite(parsedPrice) || parsedPrice < 100) return;
 
+    const targetCategoryObj =
+      sortedCategories.find((c) => c.name === targetCategory) ?? activeCategoryObj;
+    const catDefaults = targetCategoryObj?.pricingDefaults;
     const smartContent = getSmartServiceContent(trimmedName, targetCategory);
 
     setAddingSrv(true);
     try {
+      const includedRevs = catDefaults?.includedRevisions ?? 2;
       const ok = await onAddServiceQuick({
         name: trimmedName,
         shortSubtitle: smartContent.shortSubtitle,
         category: targetCategory,
         quoteMode: quickSrvMode,
-        turnaround: quickSrvTurnaround.trim() || '24h Turnaround',
-        turnaroundHours: quickSrvTurnaround.toLowerCase().includes('same') ? 6 : 24,
+        turnaround: quickSrvTurnaround.trim() || catDefaults?.turnaround || '24h Turnaround',
+        turnaroundHours: (
+          quickSrvTurnaround.trim() ||
+          catDefaults?.turnaround ||
+          '24h Turnaround'
+        )
+          .toLowerCase()
+          .includes('same')
+          ? 6
+          : 24,
         basePrice: Math.round(parsedPrice),
-        expressFee: 0,
+        expressFee: catDefaults?.expressFee ?? 0,
         expressLabel: 'Express Priority Delivery',
-        perPagePrice: quickSrvMode === 'Per-Page' ? 150 : 0,
-        complexSurcharge: 2000,
-        approvalRequired: quickSrvMode !== 'Automatic',
-        allowDeposit: parsedPrice >= 10000,
-        depositPercent: 50,
-        includedRevisions: 2,
+        perPagePrice:
+          catDefaults?.perPagePrice ?? (quickSrvMode === 'Per-Page' ? 150 : 0),
+        complexSurcharge: catDefaults?.complexSurcharge ?? 2000,
+        approvalRequired: catDefaults?.approvalRequired ?? quickSrvMode !== 'Automatic',
+        allowDeposit: catDefaults?.allowDeposit ?? parsedPrice >= 10000,
+        depositPercent: catDefaults?.depositPercent ?? 50,
+        includedRevisions: includedRevs,
         revisionPolicy:
-          'Includes up to 2 rounds of reasonable adjustments aligned to your original brief.',
+          includedRevs > 0
+            ? `Includes up to ${includedRevs} ${includedRevs === 1 ? 'round' : 'rounds'} of reasonable adjustments aligned to your original brief.`
+            : 'Revisions quoted separately once initial scope is delivered.',
         pricingTiers: [],
         description: smartContent.description,
         included: smartContent.included,
         requiredDocs: smartContent.requiredDocs,
         addons: [],
-        iconKey: activeCategoryObj?.iconKey ?? 'description',
+        iconKey: targetCategoryObj?.iconKey ?? 'description',
         featured: false,
       });
       if (ok) {
         setQuickSrvName('');
-        setQuickSrvPrice('');
+        setQuickSrvPrice(catDefaults?.basePrice ? String(catDefaults.basePrice) : '');
       }
     } finally {
       setAddingSrv(false);
@@ -524,6 +550,21 @@ export function CatalogueStudio({
                   ? activeCategoryObj.description
                   : 'Browse or search every service across all categories. Price updates sync immediately to checkout and OHIS AI.'}
               </p>
+              {activeCategoryObj?.pricingDefaults && (
+                <p className="text-[11px] font-medium text-[#00668A] mt-1 tabular-nums">
+                  Category Rules: {activeCategoryObj.pricingDefaults.quoteMode} · Base{' '}
+                  {formatNaira(activeCategoryObj.pricingDefaults.basePrice)}
+                  {activeCategoryObj.pricingDefaults.expressFee > 0
+                    ? ` · Express +${formatNaira(activeCategoryObj.pricingDefaults.expressFee)}`
+                    : ''}
+                  {activeCategoryObj.pricingDefaults.perPagePrice > 0
+                    ? ` · +${formatNaira(activeCategoryObj.pricingDefaults.perPagePrice)}/pg`
+                    : ''}
+                  {activeCategoryObj.pricingDefaults.allowDeposit
+                    ? ` · ${activeCategoryObj.pricingDefaults.depositPercent}% Deposit`
+                    : ''}
+                </p>
+              )}
             </div>
 
             {isOwner && (
@@ -536,7 +577,7 @@ export function CatalogueStudio({
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-xs font-semibold text-slate-700 hover:border-[#00668A] hover:text-[#00668A] whitespace-nowrap"
                     >
                       <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Edit Category</span>
+                      <span>Category &amp; Pricing Rules</span>
                     </button>
                     <button
                       type="button"

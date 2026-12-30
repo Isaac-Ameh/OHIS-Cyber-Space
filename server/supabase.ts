@@ -832,6 +832,56 @@ export async function ensureCategoriesSeeded(supabase: SupabaseClient): Promise<
   return true;
 }
 
+export interface SanitizedCategoryPricingDefaults {
+  quoteMode: 'Automatic' | 'Per-Page' | 'Owner Quote';
+  basePrice: number;
+  expressFee: number;
+  perPagePrice: number;
+  complexSurcharge: number;
+  approvalRequired: boolean;
+  allowDeposit: boolean;
+  depositPercent: number;
+  includedRevisions: number;
+  turnaround: string;
+}
+
+export function sanitizeCategoryPricingDefaults(
+  raw: unknown
+): SanitizedCategoryPricingDefaults | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const quoteMode: 'Automatic' | 'Per-Page' | 'Owner Quote' =
+    obj.quoteMode === 'Per-Page' || obj.quoteMode === 'Owner Quote'
+      ? obj.quoteMode
+      : 'Automatic';
+  const basePrice = Math.max(500, Math.min(50_000_000, Math.round(Number(obj.basePrice) || 5000)));
+  const expressFee = Math.max(0, Math.min(10_000_000, Math.round(Number(obj.expressFee) || 0)));
+  const perPagePrice = Math.max(0, Math.min(500_000, Math.round(Number(obj.perPagePrice) || 0)));
+  const complexSurcharge = Math.max(
+    0,
+    Math.min(10_000_000, Math.round(Number(obj.complexSurcharge) || 0))
+  );
+  const depositPercent = Math.max(10, Math.min(90, Math.round(Number(obj.depositPercent) || 50)));
+  const includedRevisions = Math.max(0, Math.min(10, Math.round(Number(obj.includedRevisions) || 2)));
+  const turnaround =
+    typeof obj.turnaround === 'string' && obj.turnaround.trim()
+      ? obj.turnaround.trim().slice(0, 48)
+      : '24h Turnaround';
+
+  return {
+    quoteMode,
+    basePrice,
+    expressFee,
+    perPagePrice,
+    complexSurcharge,
+    approvalRequired: Boolean(obj.approvalRequired),
+    allowDeposit: Boolean(obj.allowDeposit),
+    depositPercent,
+    includedRevisions,
+    turnaround,
+  };
+}
+
 export async function fetchAllCategories(supabase: SupabaseClient, includeInactive = false) {
   const tableReady = await ensureCategoriesSeeded(supabase);
   if (!tableReady) {
@@ -871,6 +921,9 @@ export async function fetchAllCategories(supabase: SupabaseClient, includeInacti
     iconKey: ALLOWED_ICON_KEYS.has(String(row.icon_key)) ? String(row.icon_key) : 'description',
     sortOrder: Number(row.sort_order ?? 0),
     isActive: Boolean(row.is_active ?? true),
+    pricingDefaults: sanitizeCategoryPricingDefaults(
+      (row as Record<string, unknown>).pricing_defaults
+    ),
   }));
 }
 
