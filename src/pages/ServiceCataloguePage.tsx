@@ -4,15 +4,17 @@ import {
   ArrowRight,
   ArrowUpRight,
   Layers,
+  Mail,
   MessageCircle,
   Search,
   X,
 } from 'lucide-react';
 import { PublicLayout } from '../components/PublicLayout';
 import { Reveal } from '../components/Reveal';
+import { SafeImage } from '../components/SafeImage';
 import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
-import { buildCustomServiceWhatsAppUrl } from '../data/pricing';
+import { buildCustomServiceWhatsAppUrl, buildWhatsAppSupportUrl } from '../data/pricing';
 import { formatNaira } from '../data/seed';
 import { resolveDisplayServiceContent } from '../data/serviceContentPresets';
 import type { ServiceCategoryItem, ServiceItem } from '../data/types';
@@ -132,53 +134,96 @@ export function ServiceCataloguePage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const categoryImageByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cat of activeCategories) {
+      if (cat.image) map.set(cat.name, cat.image);
+    }
+    return map;
+  }, [activeCategories]);
+
   const renderServiceCard = (srv: ServiceItem, idx: number) => {
     const tiers = srv.pricingTiers ?? [];
     const startingPrice = getStartingPrice(srv);
     const displayContent = resolveDisplayServiceContent(srv);
+    const cardImage = srv.imageUrl || categoryImageByName.get(srv.category) || '';
+    const isCustomServiceImage = Boolean(srv.imageUrl);
     return (
       <Reveal key={srv.id} delayMs={Math.min(idx * 40, 200)} className="flex">
-        <article className="group w-full bg-[#F2F9FF] border border-sky-300/80 rounded-2xl p-6 flex flex-col justify-between gap-6 transition-all duration-300 hover:border-[#0B1F3A] hover:shadow-[0_18px_38px_-24px_rgba(11,31,58,0.28)]">
-          <div className="space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-[#0B1F3A] text-[#38BDF8] shrink-0 transition-colors group-hover:bg-[#0369A1] group-hover:text-white">
-                <ServiceIcon iconKey={srv.iconKey} className="w-5 h-5" />
-              </span>
-              <p className="text-xs font-medium text-[#33506E] text-right leading-snug">
-                <span className="text-[#0369A1] font-semibold">{srv.turnaround}</span>
-                <span className="block text-[11px] text-[#5A7FA3] mt-0.5">
-                  {isSearching || !isCategoryDrilldown ? `${srv.category} · ` : ''}
-                  {srv.quoteMode === 'Owner Quote' ? 'Custom Quote' : srv.quoteMode}
+        <article className="group w-full bg-[#F2F9FF] border border-sky-300/80 rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-300 hover:border-[#0B1F3A] hover:shadow-[0_18px_38px_-24px_rgba(11,31,58,0.28)]">
+          <div>
+            {/* Visual Card Header — Uploaded Service Photo/Logo, Category Cover, or Architectural Fallback */}
+            <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0B1F3A]">
+              {cardImage ? (
+                <>
+                  <SafeImage
+                    src={cardImage}
+                    alt={srv.name}
+                    fallbackLabel={srv.name}
+                    className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04] ${
+                      isCustomServiceImage ? '' : 'opacity-85'
+                    }`}
+                  />
+                  <div
+                    className={`absolute inset-0 ${
+                      isCustomServiceImage
+                        ? 'bg-gradient-to-t from-[#0B1F3A]/60 via-transparent to-transparent'
+                        : 'bg-gradient-to-t from-[#0B1F3A]/80 via-[#0B1F3A]/30 to-[#0B1F3A]/10'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </>
+              ) : (
+                <div
+                  className="w-full h-full bg-gradient-to-br from-[#0B1F3A] via-[#12345C] to-[#0369A1] flex items-center justify-center"
+                  aria-hidden="true"
+                >
+                  <ServiceIcon iconKey={srv.iconKey} className="w-11 h-11 text-[#7DD3FC]/80" />
+                </div>
+              )}
+
+              <div className="absolute inset-x-4 bottom-3 flex items-end justify-between gap-2">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-[#0B1F3A]/85 border border-sky-300/30 text-[#7DD3FC] backdrop-blur-xs shrink-0">
+                  <ServiceIcon iconKey={srv.iconKey} className="w-4 h-4" />
                 </span>
-              </p>
-            </div>
-
-            <div>
-              <h3 className="font-display text-2xl font-bold text-[#0B1F3A] leading-snug tracking-tight">
-                {srv.name}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#33506E] line-clamp-3">
-                {displayContent.description}
-              </p>
-            </div>
-
-            {tiers.length > 0 && (
-              <div className="pt-3 border-t border-sky-200/80 space-y-1">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5A7FA3] flex items-center gap-1">
-                  <Layers className="w-3 h-3 text-[#0369A1]" aria-hidden="true" />
-                  <span>{tiers.length} Packages Available</span>
-                </p>
-                <p className="text-xs font-mono text-[#1E3A5F] tabular-nums leading-relaxed">
-                  {tiers
-                    .slice(0, 3)
-                    .map((t) => `${t.name} ${formatNaira(t.price)}`)
-                    .join(' · ')}
+                <p className="text-[11px] font-semibold text-white drop-shadow-xs text-right leading-snug">
+                  <span>{srv.turnaround}</span>
+                  <span className="block text-[10px] text-sky-200/95 font-medium">
+                    {isSearching || !isCategoryDrilldown ? `${srv.category} · ` : ''}
+                    {srv.quoteMode === 'Owner Quote' ? 'Custom Quote' : srv.quoteMode}
+                  </span>
                 </p>
               </div>
-            )}
+            </div>
+
+            <div className="p-6 pb-4 space-y-4">
+              <div>
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#0B1F3A] leading-snug tracking-tight">
+                  {srv.name}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#33506E] line-clamp-3">
+                  {displayContent.description}
+                </p>
+              </div>
+
+              {tiers.length > 0 && (
+                <div className="pt-3 border-t border-sky-200/80 space-y-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5A7FA3] flex items-center gap-1">
+                    <Layers className="w-3 h-3 text-[#0369A1]" aria-hidden="true" />
+                    <span>{tiers.length} Packages Available</span>
+                  </p>
+                  <p className="text-xs font-mono text-[#1E3A5F] tabular-nums leading-relaxed">
+                    {tiers
+                      .slice(0, 3)
+                      .map((t) => `${t.name} ${formatNaira(t.price)}`)
+                      .join(' · ')}
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div className="pt-4 border-t border-sky-200/80 space-y-4">
+          <div className="px-6 pb-6 pt-4 border-t border-sky-200/80 space-y-4">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5A7FA3]">
                 {srv.quoteMode === 'Owner Quote'
@@ -344,6 +389,52 @@ export function ServiceCataloguePage() {
               );
             })}
           </div>
+
+          {/* Concise 3-Step Reassurance + Direct Contact & Policy Strip */}
+          <div className="pt-4 border-t border-sky-300/75 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs text-[#1E3A5F]">
+            <p className="leading-relaxed">
+              <strong className="text-[#0B1F3A]">How it works:</strong> 1. Choose a service or tell us what you need{' '}
+              <span className="text-[#0369A1] font-semibold">→</span> 2. We confirm your price before work begins{' '}
+              <span className="text-[#0369A1] font-semibold">→</span> 3. Track progress &amp; download your files.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 shrink-0">
+              <a
+                href={buildWhatsAppSupportUrl(
+                  'Hello OHIS Cyber Space, I am browsing your services and need a quick recommendation.'
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#15803D] hover:underline whitespace-nowrap"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>0911 338 0413</span>
+              </a>
+              <span className="text-sky-400/70" aria-hidden="true">·</span>
+              <a
+                href="mailto:ohisexceptionals@gmail.com"
+                className="inline-flex items-center gap-1 font-semibold text-[#0B1F3A] hover:text-[#0369A1] whitespace-nowrap"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#0369A1]" aria-hidden="true" />
+                <span>ohisexceptionals@gmail.com</span>
+              </a>
+              <span className="text-sky-400/70" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => navigate('privacy')}
+                className="font-medium hover:text-[#0369A1] underline underline-offset-4 whitespace-nowrap"
+              >
+                File privacy
+              </button>
+              <span className="text-sky-400/70" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => navigate('terms')}
+                className="font-medium hover:text-[#0369A1] underline underline-offset-4 whitespace-nowrap"
+              >
+                Revisions, refunds &amp; cancellations
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -445,10 +536,10 @@ export function ServiceCataloguePage() {
                           <div className="relative h-40 w-full bg-[#0B1F3A] overflow-hidden">
                             {category.image ? (
                               <>
-                                <img
+                                <SafeImage
                                   src={category.image}
                                   alt={category.imageAlt || category.name}
-                                  loading="lazy"
+                                  fallbackLabel={category.displayTitle || category.name}
                                   className="w-full h-full object-cover opacity-85 transition-transform duration-500 group-hover:scale-[1.04]"
                                 />
                                 <div
@@ -619,11 +710,12 @@ export function ServiceCataloguePage() {
                 {activeCategoryMeta.category.image && (
                   <div className="lg:col-span-4">
                     <div className="aspect-[16/10] w-full rounded-xl overflow-hidden border border-sky-300/20 bg-[#08172B]">
-                      <img
+                      <SafeImage
                         src={activeCategoryMeta.category.image}
                         alt={
                           activeCategoryMeta.category.imageAlt || activeCategoryMeta.category.name
                         }
+                        fallbackLabel={activeCategoryMeta.category.displayTitle || activeCategoryMeta.category.name}
                         className="w-full h-full object-cover"
                       />
                     </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -39,7 +39,7 @@ interface OrderDetailDrawerProps {
   onDeclineOrder: (orderId: string, reason: string) => Promise<boolean>;
   onRequestMoreInfo: (orderId: string, note: string) => Promise<boolean>;
   onSetStage: (orderId: string, stageIndex: number, detail?: string) => Promise<void>;
-  onUploadDeliverable: (orderId: string, deliverableName: string, rawFile?: File) => Promise<void>;
+  onUploadDeliverable: (orderId: string, deliverableName: string, rawFile?: File) => Promise<boolean>;
   onDownloadFile: (orderId: string, file: OrderFile) => Promise<void>;
   onSendReminder: (orderId: string) => void;
 }
@@ -80,9 +80,10 @@ export function OrderDetailDrawer({
   const [stageNote, setStageNote] = useState('');
   const [updatingStage, setUpdatingStage] = useState(false);
 
-  const [deliverFileName, setDeliverFileName] = useState(`${order.id}_Final_Deliverable.pdf`);
   const [deliverRawFile, setDeliverRawFile] = useState<File | null>(null);
+  const [deliverError, setDeliverError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const deliverInputRef = useRef<HTMLInputElement>(null);
 
   const inputFiles = order.files.filter((f) => f.kind === 'input');
   const deliverableFiles = order.files.filter((f) => f.kind === 'deliverable');
@@ -155,12 +156,20 @@ export function OrderDetailDrawer({
 
   const handleDeliverableSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const name = deliverRawFile?.name || deliverFileName.trim();
-    if (!name) return;
+    if (!deliverRawFile) {
+      setDeliverError('Please choose a real file from your device before publishing.');
+      return;
+    }
+    setDeliverError(null);
     setUploading(true);
     try {
-      await onUploadDeliverable(order.id, name, deliverRawFile ?? undefined);
-      setDeliverRawFile(null);
+      const ok = await onUploadDeliverable(order.id, deliverRawFile.name, deliverRawFile);
+      if (ok) {
+        setDeliverRawFile(null);
+        if (deliverInputRef.current) deliverInputRef.current.value = '';
+      } else {
+        setDeliverError('Upload did not complete. Please check the file and try again.');
+      }
     } finally {
       setUploading(false);
     }
@@ -557,38 +566,51 @@ export function OrderDetailDrawer({
             onSubmit={handleDeliverableSubmit}
             className="p-4 rounded-xl border border-slate-200 bg-white space-y-3"
           >
-            <div className="flex items-center gap-2">
-              <Upload className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C]">
-                Upload Completed Deliverable
-              </h4>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Upload className="w-4 h-4 text-[#00668A]" aria-hidden="true" />
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-[#0B192C]">
+                  Upload Completed Deliverable
+                </h4>
+              </div>
+              {deliverableFiles.length > 0 && (
+                <span className="text-[11px] font-semibold text-emerald-700">
+                  {deliverableFiles.length} file{deliverableFiles.length === 1 ? '' : 's'} uploaded
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500">
-              Uploads privately to Supabase Storage and moves the order to Awaiting Customer Review (Stage 7).
+              Select the finished document from your device. It will be stored privately and unlocked for the customer to download and review (Stage 7).
             </p>
             <input
+              ref={deliverInputRef}
               type="file"
               onChange={(e) => {
                 const file = e.target.files?.[0] ?? null;
                 setDeliverRawFile(file);
-                if (file) setDeliverFileName(file.name);
+                if (file) setDeliverError(null);
               }}
               className="block w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-[#F8FBFE] file:text-xs file:font-semibold file:text-[#0B192C]"
             />
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={deliverFileName}
-                onChange={(e) => setDeliverFileName(e.target.value)}
-                required
-                className="flex-1 px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
-              />
+            {deliverRawFile && (
+              <p className="text-xs text-emerald-700 font-medium truncate">
+                Ready to upload: <span className="font-mono">{deliverRawFile.name}</span> (
+                {deliverRawFile.size < 1024 * 1024
+                  ? `${Math.max(1, Math.round(deliverRawFile.size / 1024))} KB`
+                  : `${(deliverRawFile.size / (1024 * 1024)).toFixed(1)} MB`}
+                )
+              </p>
+            )}
+            {deliverError && (
+              <p className="text-xs font-medium text-red-600">{deliverError}</p>
+            )}
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="submit"
-                disabled={uploading}
-                className="px-4 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold whitespace-nowrap hover:bg-[#00668A] disabled:opacity-55 transition-colors"
+                disabled={uploading || !deliverRawFile}
+                className="px-4 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold whitespace-nowrap hover:bg-[#00668A] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
               >
-                {uploading ? 'Uploading...' : 'Publish File'}
+                {uploading ? 'Uploading & Publishing...' : 'Upload & Publish Deliverable'}
               </button>
             </div>
           </form>

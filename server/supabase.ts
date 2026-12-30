@@ -671,10 +671,14 @@ export const ALLOWED_ICON_KEYS = new Set<string>([
   'mail',
 ]);
 
+export const SAFE_CATALOGUE_MEDIA_PATH_REGEX =
+  /^\/api\/catalogue\/media\/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/;
+
 export function isValidHttpsImageUrl(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed) return true; // optional
   if (trimmed.length > 500) return false;
+  if (SAFE_CATALOGUE_MEDIA_PATH_REGEX.test(trimmed)) return true;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:') return false;

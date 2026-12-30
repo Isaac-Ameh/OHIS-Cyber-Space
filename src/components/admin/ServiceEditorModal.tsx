@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Layers, Plus, Star, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { ImagePlus, Layers, Plus, Star, Trash2, X } from 'lucide-react';
 import type {
   QuoteMode,
   ServiceAddon,
@@ -46,6 +46,7 @@ export interface ServiceFormPayload {
   addons: ServiceAddon[];
   pricingTiers: ServicePricingTier[];
   iconKey: ServiceIconKey;
+  imageUrl?: string;
   featured: boolean;
 }
 
@@ -56,6 +57,7 @@ interface ServiceEditorModalProps {
   onClose: () => void;
   onSave: (payload: ServiceFormPayload) => Promise<boolean>;
   onOpenNewCategory: () => void;
+  onUploadImage?: (file: File) => Promise<{ ok: boolean; imageUrl?: string; error?: string }>;
 }
 
 export function ServiceEditorModal({
@@ -65,6 +67,7 @@ export function ServiceEditorModal({
   onClose,
   onSave,
   onOpenNewCategory,
+  onUploadImage,
 }: ServiceEditorModalProps) {
   const isEditing = Boolean(initialService);
   const initialCategoryName =
@@ -160,6 +163,9 @@ export function ServiceEditorModal({
   const [iconKey, setIconKey] = useState<ServiceIconKey>(
     initialService?.iconKey ?? 'description'
   );
+  const [imageUrl, setImageUrl] = useState(initialService?.imageUrl ?? '');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const [featured, setFeatured] = useState(Boolean(initialService?.featured));
 
   const [included, setIncluded] = useState<{ title: string; detail: string }[]>(
@@ -347,6 +353,16 @@ export function ServiceEditorModal({
       setError('Base price must be at least ₦100.');
       return;
     }
+    const trimmedImage = imageUrl.trim();
+    const isAllowedImg =
+      !trimmedImage ||
+      trimmedImage.startsWith('https://') ||
+      trimmedImage.startsWith('/api/catalogue/media/') ||
+      trimmedImage.startsWith('data:image/');
+    if (!isAllowedImg) {
+      setError('Service image must be uploaded from your device or a valid https:// link.');
+      return;
+    }
 
     setError(null);
     setSaving(true);
@@ -404,6 +420,7 @@ export function ServiceEditorModal({
         addons: cleanedAddons,
         pricingTiers: cleanedTiers,
         iconKey,
+        imageUrl: trimmedImage,
         featured,
       });
       if (ok) onClose();
@@ -520,6 +537,94 @@ export function ServiceEditorModal({
                 <option value="Owner Quote">Owner Quote (Custom Scope Review)</option>
               </select>
             </label>
+          </div>
+
+          {/* Service Photo / Logo Upload */}
+          <div className="rounded-xl border border-slate-200 bg-[#F8FBFE] p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#0B192C]">
+                  Service Picture or Logo (e.g. JAMB Logo, Military Banner)
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Displayed prominently on the service card, details page, and request page so customers recognize the service immediately.
+                </p>
+              </div>
+              {imageUrl && (
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline shrink-0"
+                >
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+
+            {imageUrl && (
+              <div className="relative w-full aspect-[16/9] max-h-44 rounded-lg overflow-hidden border border-slate-200 bg-white">
+                <img
+                  src={imageUrl}
+                  alt={name || 'Service image preview'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {onUploadImage && (
+                <>
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setError(null);
+                      setUploadingImage(true);
+                      try {
+                        const res = await onUploadImage(file);
+                        if (res.ok && res.imageUrl) {
+                          setImageUrl(res.imageUrl);
+                        } else if (res.error) {
+                          setError(res.error);
+                        }
+                      } finally {
+                        setUploadingImage(false);
+                        if (imageInputRef.current) imageInputRef.current.value = '';
+                      }
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#00668A] disabled:opacity-55 transition-colors"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {uploadingImage
+                        ? 'Uploading...'
+                        : imageUrl
+                        ? 'Replace Picture / Logo'
+                        : 'Upload Picture / Logo'}
+                    </span>
+                  </button>
+                </>
+              )}
+              <input
+                type="text"
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="Or paste an https:// image link"
+                aria-label="Service image URL"
+                className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+            </div>
           </div>
 
           {/* Section 2: Pricing & Turnaround */}

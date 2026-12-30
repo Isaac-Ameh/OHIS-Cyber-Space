@@ -42,7 +42,7 @@ const POLICY_SECTIONS = [
     points: [
       'Standard and Express delivery windows begin once quotation approval and payment confirmation are complete and all required documents have been supplied.',
       'If OHIS Cyber Space requires missing information or clearer documents, your order is flagged under Action Needed in your portal so turnaround pauses fairly until you reply.',
-      'You can reach our human team anytime via your order thread, our Contact Support screen (which notifies the owner directly), or our verified WhatsApp lines: 0911 338 0413 / 0903 979 9238.',
+      'You can reach our human team anytime via your order thread, our Contact Support screen (which notifies the owner directly), email at ohisexceptionals@gmail.com, or our verified WhatsApp lines: 0911 338 0413 / 0903 979 9238.',
     ],
   },
 ];

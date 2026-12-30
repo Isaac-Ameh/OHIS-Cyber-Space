@@ -117,7 +117,7 @@ export const DEFAULT_LEGAL_DOCUMENTS: LegalDocumentsBundle = {
       {
         id: 'terms-10',
         heading: '10. Limitation of Liability & Governing Law',
-        body: 'OHIS Cyber Space delivers every order with professional care and quality review, but we cannot guarantee third-party outcomes outside our control (such as admission decisions, job interview outcomes, or external portal uptime). To the maximum extent permitted by law, our total liability for any claim relating to an order is limited to the service fee actually paid by you to OHIS Cyber Space for that specific order. These Terms of Service are governed by and construed in accordance with the laws of the Federal Republic of Nigeria, and any disputes shall be resolved amicably first through our support desk before recourse to courts of competent jurisdiction in Nigeria.',
+        body: 'OHIS Cyber Space delivers every order with professional care and quality review, but we cannot guarantee third-party outcomes outside our control (such as admission decisions, job interview outcomes, or external portal uptime). To the maximum extent permitted by law, our total liability for any claim relating to an order is limited to the service fee actually paid by you to OHIS Cyber Space for that specific order. These Terms of Service are governed by and construed in accordance with the laws of the Federal Republic of Nigeria, and any disputes shall be resolved amicably first through our support desk (ohisexceptionals@gmail.com or 0911 338 0413) before recourse to courts of competent jurisdiction in Nigeria.',
       },
     ],
   },

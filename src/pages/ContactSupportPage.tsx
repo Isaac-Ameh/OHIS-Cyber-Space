@@ -113,7 +113,7 @@ export function ContactSupportPage() {
       if (!result.ok) {
         setFormError(
           result.error ||
-            'Could not send your support message right now. Please try again or call 0911 338 0413.'
+            'Could not send your support message right now. Please try again, email ohisexceptionals@gmail.com, or call 0911 338 0413.'
         );
         return;
       }

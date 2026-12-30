@@ -124,6 +124,7 @@ export interface ServiceItem {
   featured?: boolean;
   isActive?: boolean;
   iconKey: ServiceIconKey;
+  imageUrl?: string;
 }
 
 export interface BulkImportServiceRow {
@@ -239,12 +240,29 @@ export interface PaymentReceipt {
   customerId?: string;
   quoteId?: string;
   serviceTitle: string;
-  method: 'Paystack Card' | 'Bank Transfer' | 'USSD';
+  method: 'Paystack Card' | 'Bank Transfer' | 'USSD' | 'Demo Payment (Test Mode)';
   provider?: 'paystack' | 'manual';
   paymentType?: 'full' | 'deposit' | 'balance';
   amount: number;
   status: 'Confirmed';
   date: string;
+}
+
+export interface CustomerReview {
+  id: string;
+  orderId: string;
+  serviceId?: string;
+  serviceTitle: string;
+  customerId?: string;
+  customerName: string;
+  customerRole?: string;
+  rating: number; // 1..5
+  comment: string;
+  photoUrl?: string;
+  allowPublicTestimonial: boolean;
+  approvedForPublic: boolean;
+  createdAt: string;
+  reviewedAt?: string;
 }
 
 export interface ChatMessage {

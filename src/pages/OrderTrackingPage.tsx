@@ -9,6 +9,7 @@ import {
   Phone,
   RefreshCw,
   Send,
+  Star,
   Upload,
   XCircle,
 } from 'lucide-react';
@@ -16,7 +17,9 @@ import { useApp } from '../context/AppContext';
 import { buildWhatsAppSupportUrl } from '../data/pricing';
 import { formatNaira } from '../data/seed';
 import { ORDER_STAGES } from '../data/types';
+import { OrderReviewModal } from '../components/OrderReviewModal';
 import { PortalLayout } from '../components/PortalLayout';
+import { SafeImage } from '../components/SafeImage';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -27,7 +30,9 @@ function formatBytes(bytes: number): string {
 export function OrderTrackingPage() {
   const {
     orders,
+    receipts,
     threads,
+    myReviews,
     selectedOrderId,
     isLiveBackend,
     currentUserProfile,
@@ -37,12 +42,16 @@ export function OrderTrackingPage() {
     confirmOrderDelivery,
     requestOrderRevision,
     respondOrderInfo,
+    uploadReviewPhoto,
+    submitOrderReview,
   } = useApp();
   const [revisionNote, setRevisionNote] = useState('');
   const [showRevisionInput, setShowRevisionInput] = useState(false);
   const [infoReply, setInfoReply] = useState('');
   const [sendingInfo, setSendingInfo] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const customerOrders = isLiveBackend
@@ -120,11 +129,30 @@ export function OrderTrackingPage() {
     activeOrder.stageIndex !== 9;
 
   const orderThread = threads.find((t) => t.orderId === activeOrder.id);
+  const orderReceipt = receipts.find((r) => r.orderId === activeOrder.id);
+  const isDemoPayment =
+    orderReceipt?.provider === 'manual' ||
+    orderReceipt?.method === 'Demo Payment (Test Mode)' ||
+    Boolean(activeOrder.paystackRef?.startsWith('DEMO-'));
+  const isCompleted = !isDeclined && activeOrder.stageIndex >= 10;
+  const existingReview = myReviews.find((r) => r.orderId === activeOrder.id);
   const includedRevisions = activeOrder.includedRevisions ?? 2;
   const revisionsUsed = activeOrder.revisionsUsed ?? 0;
   const revisionPolicy =
     activeOrder.revisionPolicy ||
     `Includes up to ${includedRevisions} round${includedRevisions === 1 ? '' : 's'} of reasonable adjustments aligned to your original brief.`;
+
+  const handleConfirmDeliveryClick = async () => {
+    setConfirmingDelivery(true);
+    try {
+      const ok = await confirmOrderDelivery(activeOrder.id);
+      if (ok && !existingReview) {
+        setReviewModalOpen(true);
+      }
+    } finally {
+      setConfirmingDelivery(false);
+    }
+  };
 
   return (
     <PortalLayout title="Order Tracking">
@@ -227,7 +255,9 @@ export function OrderTrackingPage() {
               {activeOrder.paidAmount > 0 && outstanding > 0
                 ? ` · Paid ${formatNaira(activeOrder.paidAmount)} · Balance ${formatNaira(outstanding)}`
                 : activeOrder.paidAmount > 0
-                ? ` · Paid ${formatNaira(activeOrder.paidAmount)} via Paystack`
+                ? isDemoPayment
+                  ? ` · Paid ${formatNaira(activeOrder.paidAmount)} (Demo Payment · Test Mode)`
+                  : ` · Paid ${formatNaira(activeOrder.paidAmount)} via Paystack`
                 : activeOrder.amount !== null
                 ? ` · Quoted ${formatNaira(activeOrder.amount)}`
                 : ''}
@@ -465,11 +495,11 @@ export function OrderTrackingPage() {
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
                 <button
                   type="button"
-                  disabled={!canReview}
-                  onClick={() => void confirmOrderDelivery(activeOrder.id)}
+                  disabled={!canReview || confirmingDelivery}
+                  onClick={() => void handleConfirmDeliveryClick()}
                   className="flex-1 px-4 py-2.5 sm:py-2 rounded-[10px] bg-primary text-on-primary text-sm font-semibold whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
                 >
-                  Confirm Delivery
+                  {confirmingDelivery ? 'Confirming...' : 'Confirm Delivery'}
                 </button>
                 <button
                   type="button"
@@ -481,9 +511,102 @@ export function OrderTrackingPage() {
                 </button>
               </div>
             </div>
+
+            {/* Post-Completion Review Card */}
+            {isCompleted && (
+              <div className="bg-surface-container-lowest border border-sky-200 rounded-2xl p-6 flex flex-col gap-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+                      Service Feedback
+                    </p>
+                    <h3 className="text-base font-semibold text-on-surface mt-0.5">
+                      {existingReview ? 'Your Review Was Sent' : 'How was our service?'}
+                    </h3>
+                  </div>
+                  <Star
+                    className={`w-5 h-5 shrink-0 ${
+                      existingReview ? 'fill-amber-400 text-amber-400' : 'text-primary'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+
+                {existingReview ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      {existingReview.photoUrl && (
+                        <SafeImage
+                          src={existingReview.photoUrl}
+                          alt={existingReview.customerName}
+                          className="w-10 h-10 rounded-full object-cover border border-sky-200 shrink-0"
+                          fallbackLabel="You"
+                        />
+                      )}
+                      <div>
+                        <div className="inline-flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`w-3.5 h-3.5 ${
+                                s <= existingReview.rating
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-300'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className="text-[11px] text-on-surface-variant mt-0.5">
+                          {existingReview.allowPublicTestimonial
+                            ? existingReview.approvedForPublic
+                              ? 'Featured publicly in OHIS Cyber Space Testimonials'
+                              : 'Allowed for public testimonials (awaiting approval)'
+                            : 'Shared privately with the OHIS Cyber Space team'}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-sm text-on-surface leading-relaxed bg-surface-container-low rounded-xl p-3 border border-outline-variant/70">
+                      “{existingReview.comment}”
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReviewModalOpen(true)}
+                      className="text-xs font-semibold text-primary hover:underline self-start"
+                    >
+                      Update review or picture
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-sm text-on-surface-variant leading-relaxed">
+                      Your order is complete! Share a quick rating, comment, and optional picture so the OHIS Cyber Space team knows how we did.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setReviewModalOpen(true)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity"
+                    >
+                      <Star className="w-4 h-4" aria-hidden="true" />
+                      <span>Send Review &amp; Picture</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </aside>
         </div>
       </div>
+
+      {reviewModalOpen && (
+        <OrderReviewModal
+          orderId={activeOrder.id}
+          serviceTitle={activeOrder.serviceTitle}
+          existingReview={existingReview}
+          onClose={() => setReviewModalOpen(false)}
+          onUploadPhoto={uploadReviewPhoto}
+          onSubmit={submitOrderReview}
+        />
+      )}
     </PortalLayout>
   );
 }

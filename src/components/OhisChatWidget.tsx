@@ -3,7 +3,7 @@ import {
   AlertCircle,
   ArrowRight,
   ChevronLeft,
-  Headset,
+  MessageCircle,
   MessageSquare,
   RotateCcw,
   Send,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { OhisMark } from './OhisMark';
 import { useApp } from '../context/AppContext';
+import { buildWhatsAppSupportUrl } from '../data/pricing';
 
 interface UiMessage {
   id: string;
@@ -472,7 +473,7 @@ export function OhisChatWidget() {
       if (!response.ok || !data.reply) {
         throw new Error(
           data.error ||
-            'OHIS could not respond right now. Please try again or reach OHIS Cyber Space at 0911 338 0413.'
+            'OHIS could not respond right now. Please try again or reach OHIS Cyber Space at 0911 338 0413 or ohisexceptionals@gmail.com.'
         );
       }
 
@@ -576,6 +577,22 @@ export function OhisChatWidget() {
       ohisSummary,
     });
   };
+
+  const whatsAppHandoffUrl = useMemo(() => {
+    const recentUserText = messages
+      .filter((m) => m.role === 'user')
+      .slice(-2)
+      .map((m) => m.content.trim())
+      .join(' | ');
+    if (recentUserText) {
+      return buildWhatsAppSupportUrl(
+        `Hello OHIS Cyber Space, I'd like to talk to a person directly. Here is what I need help with: ${recentUserText.slice(0, 220)}`
+      );
+    }
+    return buildWhatsAppSupportUrl(
+      "Hello OHIS Cyber Space, I'd like to talk to a person directly about a service."
+    );
+  }, [messages]);
 
   // On mobile before the 2/3 scroll or 12s trigger (or anytime user explicitly removed/tucked it),
   // keep the main viewport 100% unobstructed and dock a razor-slim edge pull-tab flush on the right.
@@ -772,19 +789,24 @@ export function OhisChatWidget() {
             <div ref={listEndRef} />
           </div>
 
-          {/* Human Support Escalation Bar */}
-          <div className="px-3.5 sm:px-4 py-2 bg-[#F0F9FF] border-t border-sky-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-              <Headset className="w-3.5 h-3.5 text-[#00668A] shrink-0" aria-hidden="true" />
-              <span>Need a human specialist?</span>
-            </span>
+          {/* Human Support & Direct WhatsApp Bar */}
+          <div className="px-3.5 sm:px-4 py-2.5 bg-[#F0F9FF] border-t border-sky-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <a
+              href={whatsAppHandoffUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white text-[11px] font-semibold hover:bg-[#15803D] transition-colors whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Talk to a Person (WhatsApp)</span>
+            </a>
             <button
               type="button"
               onClick={handleEscalate}
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00668A] hover:text-[#0B192C] transition-colors whitespace-nowrap"
             >
               <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Escalate to Human Support</span>
+              <span>Support Form</span>
             </button>
           </div>
 

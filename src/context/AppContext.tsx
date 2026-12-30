@@ -21,6 +21,7 @@ import type {
   BulkImportSummary,
   CategoryPricingDefaults,
   ChatMessage,
+  CustomerReview,
   CustomerSummary,
   EscalationItem,
   LegalDocumentsBundle,
@@ -65,8 +66,12 @@ interface AppContextValue extends PersistedState {
   customers: CustomerSummary[];
   teamMembers: TeamMember[];
   staffInvites: StaffInvite[];
+  publicReviews: CustomerReview[];
+  myReviews: CustomerReview[];
+  adminReviews: CustomerReview[];
   route: RouteName;
   selectedServiceId: string;
+  requestPreselectedService: boolean;
   selectedOrderId: string;
   selectedThreadId: string;
   searchQuery: string;
@@ -138,7 +143,7 @@ interface AppContextValue extends PersistedState {
   approveAndPayOrder: (payload: {
     orderId: string;
     quoteId?: string;
-    method: 'Paystack Card' | 'Bank Transfer' | 'USSD';
+    method: 'Paystack Card' | 'Bank Transfer' | 'USSD' | 'Demo Payment (Test Mode)';
     amount: number;
     paymentType?: 'full' | 'deposit' | 'balance';
   }) => Promise<{ receipt?: PaymentReceipt; redirectUrl?: string }>;
@@ -146,7 +151,7 @@ interface AppContextValue extends PersistedState {
   declineQuotation: (quoteId: string, reason?: string) => Promise<boolean>;
   uploadOrderFile: (orderId: string, file: OrderFile, rawFile?: File) => Promise<void>;
   downloadOrderFile: (orderId: string, file: OrderFile) => Promise<void>;
-  confirmOrderDelivery: (orderId: string) => Promise<void>;
+  confirmOrderDelivery: (orderId: string) => Promise<boolean>;
   requestOrderRevision: (orderId: string, note: string) => Promise<void>;
   respondOrderInfo: (orderId: string, responseText: string) => Promise<boolean>;
   sendMessage: (
@@ -161,7 +166,7 @@ interface AppContextValue extends PersistedState {
   adminApproveOrder: (orderId: string, note?: string) => Promise<void>;
   adminDeclineOrder: (orderId: string, reason: string) => Promise<boolean>;
   adminRequestMoreInfo: (orderId: string, note: string) => Promise<boolean>;
-  adminAdvanceStage: (orderId: string, deliverableName?: string, rawFile?: File) => Promise<void>;
+  adminAdvanceStage: (orderId: string, deliverableName?: string, rawFile?: File) => Promise<boolean>;
   adminSetOrderStage: (orderId: string, stageIndex: number, detail?: string) => Promise<void>;
   adminAssignOrder: (orderId: string, assigneeUserId: string | null) => Promise<boolean>;
   adminClaimOrder: (orderId: string) => Promise<boolean>;
@@ -207,10 +212,26 @@ interface AppContextValue extends PersistedState {
   adminRevokeStaffInvite: (inviteId: string) => Promise<boolean>;
   adminUploadBrandLogo: (file: File) => Promise<{ ok: boolean; error?: string }>;
   adminRemoveBrandLogo: () => Promise<boolean>;
+  adminUploadCatalogueImage: (
+    file: File
+  ) => Promise<{ ok: boolean; imageUrl?: string; error?: string }>;
   adminSaveLegalDocuments: (
     docs: LegalDocumentsBundle
   ) => Promise<{ ok: boolean; error?: string }>;
   adminResetLegalDocuments: () => Promise<boolean>;
+  uploadReviewPhoto: (
+    file: File
+  ) => Promise<{ ok: boolean; photoUrl?: string; error?: string }>;
+  submitOrderReview: (payload: {
+    orderId: string;
+    rating: number;
+    comment: string;
+    customerRole?: string;
+    photoUrl?: string;
+    allowPublicTestimonial: boolean;
+  }) => Promise<{ ok: boolean; review?: CustomerReview; error?: string }>;
+  adminToggleReviewApproval: (reviewId: string, approved: boolean) => Promise<boolean>;
+  adminDeleteReview: (reviewId: string) => Promise<boolean>;
   resetDemoData: () => void;
 }
 
@@ -458,6 +479,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [route, setRoute] = useState<RouteName>(parseRouteFromHash);
   const [selectedServiceId, setSelectedServiceId] = useState<string>('srv-cv');
+  const [requestPreselectedService, setRequestPreselectedService] = useState<boolean>(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string>('OHIS-2026-0842');
   const [selectedThreadId, setSelectedThreadId] = useState<string>('thread-0842');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -491,13 +513,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [brandLogoFileName, setBrandLogoFileName] = useState<string | null>(null);
   const [legalDocuments, setLegalDocuments] = useState<LegalDocumentsBundle>(() => {
     try {
-      const saved = window.localStorage.getItem('ohis_legal_documents_v1');
+      const saved = window.localStorage.getItem('ohis_legal_documents_v2');
       if (saved) return sanitizeLegalDocumentsBundle(JSON.parse(saved));
     } catch {
       // ignore storage errors
     }
     return DEFAULT_LEGAL_DOCUMENTS;
   });
+  const [localReviews, setLocalReviews] = useState<CustomerReview[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('ohis_customer_reviews_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed as CustomerReview[];
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
+  const [livePublicReviews, setLivePublicReviews] = useState<CustomerReview[]>([]);
+  const [liveMyReviews, setLiveMyReviews] = useState<CustomerReview[]>([]);
+  const [liveAdminReviews, setLiveAdminReviews] = useState<CustomerReview[]>([]);
   const autoRoutedUserRef = useRef<string | null>(null);
   const threadsRef = useRef<MessageThread[]>(state.threads);
   threadsRef.current = state.threads;
@@ -635,6 +672,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [supabaseConfigured]);
 
+  // Public approved customer testimonials fetch
+  const refreshPublicReviews = useCallback(async () => {
+    if (!supabaseConfigured) return;
+    try {
+      const res = await fetch('/api/reviews/public');
+      if (!res.ok) return;
+      const data = (await res.json()) as { reviews?: CustomerReview[] };
+      if (Array.isArray(data.reviews)) {
+        setLivePublicReviews(data.reviews);
+      }
+    } catch {
+      // Keep current reviews on transient error
+    }
+  }, [supabaseConfigured]);
+
+  useEffect(() => {
+    void refreshPublicReviews();
+  }, [refreshPublicReviews]);
+
   const refreshWorkspace = useCallback(
     async (silent = false) => {
       if (!clerkConfigured || !authLoaded) return;
@@ -643,6 +699,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setLiveCustomers(null);
         setLiveTeamMembers(null);
         setLiveStaffInvites([]);
+        setLiveMyReviews([]);
+        setLiveAdminReviews([]);
         setDispatchSchemaPending(false);
         setWorkspaceSynced(false);
         setOwnerCustomerPreview(false);
@@ -722,6 +780,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         const pendingQ = data.quotations.find((q) => q.status === 'Awaiting Approval');
         setPendingQuoteForPayment(pendingQ ? pendingQ.id : null);
+
+        // Fetch customer's own reviews and (for admin/staff) the full admin reviews inbox
+        void authFetch('/api/reviews/mine')
+          .then((res) => {
+            const list = (res as { reviews?: CustomerReview[] }).reviews;
+            if (Array.isArray(list)) setLiveMyReviews(list);
+          })
+          .catch(() => {
+            // Non-blocking
+          });
+        if (data.profile.role === 'owner' || data.profile.role === 'staff') {
+          void authFetch('/api/admin/reviews')
+            .then((res) => {
+              const list = (res as { reviews?: CustomerReview[] }).reviews;
+              if (Array.isArray(list)) setLiveAdminReviews(list);
+            })
+            .catch(() => {
+              // Non-blocking
+            });
+        } else {
+          setLiveAdminReviews([]);
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Could not sync your workspace.';
         setBackendError(msg);
@@ -812,6 +892,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const navigate: AppContextValue['navigate'] = useCallback((nextRoute, opts) => {
     if (opts?.serviceId) setSelectedServiceId(opts.serviceId);
+    if (nextRoute === 'request') {
+      setRequestPreselectedService(Boolean(opts?.serviceId));
+    }
     if (opts?.orderId) setSelectedOrderId(opts.orderId);
     if (opts?.threadId) {
       setSelectedThreadId(opts.threadId);
@@ -941,7 +1024,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ok: false,
             error:
               data.error ||
-              'Could not send your support request right now. Please try again or call 0911 338 0413.',
+              'Could not send your support request right now. Please try again, email ohisexceptionals@gmail.com, or call 0911 338 0413.',
           };
         }
 
@@ -1261,7 +1344,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const targetOrder = state.orders.find((o) => o.id === orderId);
-      const ref = `PSK-${Math.floor(995000 + Math.random() * 4900)}`;
+      const isDemo = method === 'Demo Payment (Test Mode)';
+      const ref = isDemo
+        ? `DEMO-${Math.floor(100000 + Math.random() * 899999)}`
+        : `PSK-${Math.floor(995000 + Math.random() * 4900)}`;
       const time = nowTimeLabel();
 
       const receipt: PaymentReceipt = {
@@ -1467,10 +1553,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
           await refreshWorkspace();
           showToast(`Order ${orderId} marked as completed.`, 'success');
-          return;
+          return true;
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Could not confirm delivery.', 'warning');
-          return;
+          return false;
         }
       }
 
@@ -1504,6 +1590,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
       showToast(`Order ${orderId} marked as completed.`, 'success');
+      return true;
     },
     [isLiveBackend, authFetch, refreshWorkspace, showToast]
   );
@@ -2050,10 +2137,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (orderId, deliverableName, rawFile) => {
       if (isLiveBackend) {
         try {
-          let finalName = deliverableName;
+          let finalName = deliverableName?.trim() || undefined;
           if (rawFile) {
             const uploaded = await uploadSingleRealFile(orderId, rawFile, 'deliverable');
             finalName = uploaded.name;
+          } else if (finalName) {
+            const existingOrder = state.orders.find((o) => o.id === orderId);
+            const hasExistingDeliverable = Boolean(
+              existingOrder?.files.some((f) => f.kind === 'deliverable')
+            );
+            if (!hasExistingDeliverable) {
+              showToast(
+                'Please choose a real file from your device before publishing to the customer.',
+                'warning'
+              );
+              return false;
+            }
           }
           await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/advance`, {
             method: 'POST',
@@ -2066,33 +2165,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : `Updated ${orderId} status.`,
             'success'
           );
-          return;
+          return true;
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Could not update order.', 'warning');
-          return;
+          showToast(
+            err instanceof Error ? err.message : 'Could not upload deliverable or update order.',
+            'warning'
+          );
+          return false;
+        }
+      }
+
+      if (deliverableName && !rawFile) {
+        const existingOrder = state.orders.find((o) => o.id === orderId);
+        const hasExistingDeliverable = Boolean(
+          existingOrder?.files.some((f) => f.kind === 'deliverable')
+        );
+        if (!hasExistingDeliverable) {
+          showToast(
+            'Please choose a real file from your device before publishing to the customer.',
+            'warning'
+          );
+          return false;
         }
       }
 
       const time = nowTimeLabel();
+      const sizeText = rawFile
+        ? rawFile.size < 1024 * 1024
+          ? `${Math.max(1, Math.round(rawFile.size / 1024))} KB`
+          : `${(rawFile.size / (1024 * 1024)).toFixed(1)} MB`
+        : '1.1 MB';
       setState((prev) => ({
         ...prev,
         orders: prev.orders.map((o) => {
           if (o.id !== orderId) return o;
           const nextStage = deliverableName ? 7 : Math.min(o.stageIndex + 1, 10);
           const stageTitle = ORDER_STAGES[nextStage - 1];
-          const newFiles = deliverableName
-            ? [
-                ...o.files,
-                {
-                  id: `deliv-${Date.now()}`,
-                  name: deliverableName,
-                  sizeLabel: '1.1 MB',
-                  uploadedAt: `Today, ${time}`,
-                  uploadedBy: 'admin' as const,
-                  kind: 'deliverable' as const,
-                },
-              ]
-            : o.files;
+          const newFiles =
+            deliverableName && rawFile
+              ? [
+                  ...o.files,
+                  {
+                    id: `deliv-${Date.now()}`,
+                    name: deliverableName,
+                    sizeLabel: sizeText,
+                    uploadedAt: `Today, ${time}`,
+                    uploadedBy: 'admin' as const,
+                    kind: 'deliverable' as const,
+                  },
+                ]
+              : o.files;
           return {
             ...o,
             stageIndex: nextStage,
@@ -2118,8 +2240,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           : `Updated ${orderId} status.`,
         'success'
       );
+      return true;
     },
-    [isLiveBackend, uploadSingleRealFile, authFetch, refreshWorkspace, showToast]
+    [isLiveBackend, uploadSingleRealFile, authFetch, refreshWorkspace, showToast, state.orders]
   );
 
   const adminSetOrderStage: AppContextValue['adminSetOrderStage'] = useCallback(
@@ -3131,6 +3254,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, [isLiveBackend, authFetch, showToast]);
 
+  const adminUploadCatalogueImage: AppContextValue['adminUploadCatalogueImage'] = useCallback(
+    async (file) => {
+      const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+      if (!allowed.includes(file.type)) {
+        const error = 'Please choose a PNG, JPG, or WebP image.';
+        showToast(error, 'warning');
+        return { ok: false, error };
+      }
+      if (file.size > 3 * 1024 * 1024) {
+        const error = 'Image must be 3 MB or smaller.';
+        showToast(error, 'warning');
+        return { ok: false, error };
+      }
+
+      if (isLiveBackend) {
+        try {
+          const token = await getToken();
+          const headers: Record<string, string> = {
+            'Content-Type': file.type,
+            'X-File-Name': file.name.replace(/[^\x20-\x7E]/g, '_'),
+          };
+          if (token) headers.Authorization = `Bearer ${token}`;
+          const res = await fetch('/api/admin/catalogue/media', {
+            method: 'POST',
+            headers,
+            body: file,
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            imageUrl?: string;
+            error?: string;
+          };
+          if (!res.ok || !data.imageUrl) {
+            const error = data.error || 'Could not upload image.';
+            showToast(error, 'warning');
+            return { ok: false, error };
+          }
+          showToast('Image uploaded and ready to save.', 'success');
+          return { ok: true, imageUrl: data.imageUrl };
+        } catch {
+          const error = 'Could not upload image right now.';
+          showToast(error, 'warning');
+          return { ok: false, error };
+        }
+      }
+
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read file'));
+          reader.readAsDataURL(file);
+        });
+        showToast('Image attached and ready to save.', 'success');
+        return { ok: true, imageUrl: dataUrl };
+      } catch {
+        const error = 'Could not read image file.';
+        showToast(error, 'warning');
+        return { ok: false, error };
+      }
+    },
+    [isLiveBackend, getToken, showToast]
+  );
+
   const adminSaveLegalDocuments: AppContextValue['adminSaveLegalDocuments'] = useCallback(
     async (docs) => {
       const sanitized = sanitizeLegalDocumentsBundle({
@@ -3155,7 +3342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        window.localStorage.setItem('ohis_legal_documents_v1', JSON.stringify(sanitized));
+        window.localStorage.setItem('ohis_legal_documents_v2', JSON.stringify(sanitized));
       } catch {
         // ignore quota error
       }
@@ -3183,7 +3370,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
       try {
-        window.localStorage.removeItem('ohis_legal_documents_v1');
+        window.localStorage.removeItem('ohis_legal_documents_v2');
       } catch {
         // ignore
       }
@@ -3191,6 +3378,217 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast('Legal pages restored to the default OHIS Cyber Space templates.', 'info');
       return true;
     }, [isLiveBackend, authFetch, showToast]);
+
+  const persistLocalReviews = useCallback((next: CustomerReview[]) => {
+    setLocalReviews(next);
+    try {
+      window.localStorage.setItem('ohis_customer_reviews_v1', JSON.stringify(next));
+    } catch {
+      // ignore quota error
+    }
+  }, []);
+
+  const uploadReviewPhoto: AppContextValue['uploadReviewPhoto'] = useCallback(
+    async (file) => {
+      if (!file) return { ok: false, error: 'Please select an image file.' };
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+        return { ok: false, error: 'Please upload a PNG, JPG, or WebP picture.' };
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        return { ok: false, error: 'Picture must be 2 MB or smaller.' };
+      }
+
+      if (isLiveBackend) {
+        try {
+          const token = await getToken();
+          const headers: Record<string, string> = {
+            'Content-Type': file.type,
+          };
+          if (token) headers.Authorization = `Bearer ${token}`;
+          const res = await fetch('/api/reviews/photo', {
+            method: 'POST',
+            headers,
+            body: file,
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            photoUrl?: string;
+            error?: string;
+          };
+          if (!res.ok || !data.photoUrl) {
+            return { ok: false, error: data.error || 'Could not upload your picture.' };
+          }
+          return { ok: true, photoUrl: data.photoUrl };
+        } catch {
+          return { ok: false, error: 'Could not upload your picture right now.' };
+        }
+      }
+
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read file'));
+          reader.readAsDataURL(file);
+        });
+        return { ok: true, photoUrl: dataUrl };
+      } catch {
+        return { ok: false, error: 'Could not read image file.' };
+      }
+    },
+    [isLiveBackend, getToken]
+  );
+
+  const submitOrderReview: AppContextValue['submitOrderReview'] = useCallback(
+    async (payload) => {
+      if (isLiveBackend) {
+        try {
+          const data = (await authFetch(
+            `/api/orders/${encodeURIComponent(payload.orderId)}/review`,
+            {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            }
+          )) as { ok?: boolean; review?: CustomerReview };
+          if (data.review) {
+            const saved = data.review;
+            setLiveMyReviews((prev) => [
+              saved,
+              ...prev.filter((r) => r.orderId !== saved.orderId),
+            ]);
+            if (isAdminUser) {
+              setLiveAdminReviews((prev) => [
+                saved,
+                ...prev.filter((r) => r.id !== saved.id),
+              ]);
+            }
+          }
+          void refreshPublicReviews();
+          showToast('Thank you! Your review has been sent to OHIS Cyber Space.', 'success');
+          return { ok: true, review: data.review };
+        } catch (err) {
+          const error = err instanceof Error ? err.message : 'Could not submit your review.';
+          showToast(error, 'warning');
+          return { ok: false, error };
+        }
+      }
+
+      const ord = state.orders.find((o) => o.id === payload.orderId);
+      const saved: CustomerReview = {
+        id: `rev-${Date.now()}`,
+        orderId: payload.orderId,
+        serviceId: ord?.serviceId,
+        serviceTitle: ord?.serviceTitle || 'OHIS Cyber Space Service',
+        customerId: currentUserProfile?.clerkUserId || 'preview-customer',
+        customerName: currentUserProfile?.fullName || ord?.customerName || 'Amina Bello',
+        customerRole: payload.customerRole,
+        rating: payload.rating,
+        comment: payload.comment,
+        photoUrl: payload.photoUrl,
+        allowPublicTestimonial: payload.allowPublicTestimonial,
+        approvedForPublic: false,
+        createdAt: new Date().toISOString(),
+      };
+      const next = [saved, ...localReviews.filter((r) => r.orderId !== saved.orderId)];
+      persistLocalReviews(next);
+      showToast('Thank you! Your review has been sent to OHIS Cyber Space.', 'success');
+      return { ok: true, review: saved };
+    },
+    [
+      isLiveBackend,
+      authFetch,
+      isAdminUser,
+      refreshPublicReviews,
+      showToast,
+      state.orders,
+      currentUserProfile,
+      localReviews,
+      persistLocalReviews,
+    ]
+  );
+
+  const adminToggleReviewApproval: AppContextValue['adminToggleReviewApproval'] = useCallback(
+    async (reviewId, approved) => {
+      if (isLiveBackend) {
+        try {
+          const data = (await authFetch(
+            `/api/admin/reviews/${encodeURIComponent(reviewId)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({ approvedForPublic: approved }),
+            }
+          )) as { ok?: boolean; review?: CustomerReview };
+          if (data.review) {
+            const updated = data.review;
+            setLiveAdminReviews((prev) =>
+              prev.map((r) => (r.id === reviewId ? updated : r))
+            );
+          }
+          await refreshPublicReviews();
+          showToast(
+            approved
+              ? 'Review published live to the Homepage Testimonials section.'
+              : 'Review removed from the Homepage Testimonials section.',
+            'success'
+          );
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not update review visibility.',
+            'warning'
+          );
+          return false;
+        }
+      }
+
+      const target = localReviews.find((r) => r.id === reviewId);
+      if (!target) return false;
+      if (approved && !target.allowPublicTestimonial) {
+        showToast('Only customer-consented reviews can be published publicly.', 'warning');
+        return false;
+      }
+      const next = localReviews.map((r) =>
+        r.id === reviewId ? { ...r, approvedForPublic: approved } : r
+      );
+      persistLocalReviews(next);
+      showToast(
+        approved
+          ? 'Review published to Homepage Testimonials.'
+          : 'Review unpublished from Homepage Testimonials.',
+        'success'
+      );
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshPublicReviews, showToast, localReviews, persistLocalReviews]
+  );
+
+  const adminDeleteReview: AppContextValue['adminDeleteReview'] = useCallback(
+    async (reviewId) => {
+      if (isLiveBackend) {
+        try {
+          await authFetch(`/api/admin/reviews/${encodeURIComponent(reviewId)}`, {
+            method: 'DELETE',
+          });
+          setLiveAdminReviews((prev) => prev.filter((r) => r.id !== reviewId));
+          setLiveMyReviews((prev) => prev.filter((r) => r.id !== reviewId));
+          await refreshPublicReviews();
+          showToast('Review deleted.', 'info');
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not delete review.',
+            'warning'
+          );
+          return false;
+        }
+      }
+
+      persistLocalReviews(localReviews.filter((r) => r.id !== reviewId));
+      showToast('Review deleted.', 'info');
+      return true;
+    },
+    [isLiveBackend, authFetch, refreshPublicReviews, showToast, localReviews, persistLocalReviews]
+  );
 
   const resetDemoData = useCallback(() => {
     const fresh: PersistedState = {
@@ -3313,8 +3711,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     customers,
     teamMembers,
     staffInvites: liveStaffInvites,
+    publicReviews: supabaseConfigured
+      ? livePublicReviews
+      : localReviews.filter((r) => r.allowPublicTestimonial && r.approvedForPublic),
+    myReviews: isLiveBackend ? liveMyReviews : localReviews,
+    adminReviews: isLiveBackend ? liveAdminReviews : localReviews,
     route,
     selectedServiceId,
+    requestPreselectedService,
     selectedOrderId,
     selectedThreadId,
     searchQuery,
@@ -3401,8 +3805,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminRevokeStaffInvite,
     adminUploadBrandLogo,
     adminRemoveBrandLogo,
+    adminUploadCatalogueImage,
     adminSaveLegalDocuments,
     adminResetLegalDocuments,
+    uploadReviewPhoto,
+    submitOrderReview,
+    adminToggleReviewApproval,
+    adminDeleteReview,
     resetDemoData,
   };
 

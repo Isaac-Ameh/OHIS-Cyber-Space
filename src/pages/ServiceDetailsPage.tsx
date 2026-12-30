@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { OhisMark } from '../components/OhisMark';
 import { PublicLayout } from '../components/PublicLayout';
+import { SafeImage } from '../components/SafeImage';
 import { useApp } from '../context/AppContext';
 import {
   buildCustomServiceWhatsAppUrl,
@@ -21,8 +22,10 @@ import { formatNaira } from '../data/seed';
 import { resolveDisplayServiceContent } from '../data/serviceContentPresets';
 
 export function ServiceDetailsPage() {
-  const { services, selectedServiceId, navigate, openRequestWithHandoff } = useApp();
+  const { categories, services, selectedServiceId, navigate, openRequestWithHandoff } = useApp();
   const service = services.find((s) => s.id === selectedServiceId) ?? services[0];
+  const heroImage =
+    service.imageUrl || categories.find((c) => c.name === service.category)?.image || '';
   const displayContent = useMemo(() => resolveDisplayServiceContent(service), [service]);
   const defaults = getServiceDefaults(service);
   const proposalMode = resolveServiceProposalMode(service, 'Standard', 1);
@@ -64,14 +67,28 @@ export function ServiceDetailsPage() {
             <span className="text-[#0B1F3A] font-semibold">{service.name}</span>
           </nav>
 
-          <div className="max-w-3xl space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0369A1]">
-              {service.category} · {proposalMode} Quotation · {service.turnaround}
-            </p>
-            <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B1F3A] [text-wrap:balance]">
-              {service.name}
-            </h1>
-            <p className="text-base leading-relaxed text-[#1E3A5F]">{displayContent.description}</p>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className={`${heroImage ? 'lg:col-span-8' : 'lg:col-span-10'} space-y-3`}>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#0369A1]">
+                {service.category} · {proposalMode} Quotation · {service.turnaround}
+              </p>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#0B1F3A] [text-wrap:balance]">
+                {service.name}
+              </h1>
+              <p className="text-base leading-relaxed text-[#1E3A5F]">{displayContent.description}</p>
+            </div>
+            {heroImage && (
+              <div className="lg:col-span-4">
+                <div className="aspect-[16/10] w-full rounded-2xl overflow-hidden border border-sky-300/90 bg-white shadow-[0_14px_30px_-18px_rgba(11,31,58,0.3)]">
+                  <SafeImage
+                    src={heroImage}
+                    alt={service.name}
+                    fallbackLabel={service.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>

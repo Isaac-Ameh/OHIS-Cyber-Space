@@ -217,37 +217,53 @@ export function ServiceCategoriesSection() {
                   key={srv.id}
                   className="py-5 first:pt-0 last:pb-0 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center"
                 >
-                  <div className="lg:col-span-8 space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#00668A]">
-                      <span>{srv.turnaround}</span>
-                      <span className="text-slate-300" aria-hidden="true">·</span>
-                      <span>
-                        {srv.quoteMode === 'Automatic'
-                          ? 'Instant Quotation'
-                          : srv.quoteMode === 'Per-Page'
-                          ? 'Per-Page Quotation'
-                          : 'Owner-Reviewed Quotation'}
+                  <div className="lg:col-span-8 flex flex-col sm:flex-row items-start gap-4">
+                    {srv.imageUrl ? (
+                      <div className="w-full sm:w-28 aspect-[16/10] sm:aspect-square rounded-xl overflow-hidden border border-sky-200 bg-white shrink-0">
+                        <SafeImage
+                          src={srv.imageUrl}
+                          alt={srv.name}
+                          fallbackLabel={srv.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#0B1F3A] text-[#7DD3FC] shrink-0">
+                        <ServiceIcon iconKey={srv.iconKey} className="w-5 h-5" />
                       </span>
-                    </div>
-
-                    <h4 className="font-display text-2xl font-bold text-[#0F172A]">
-                      {srv.name}
-                    </h4>
-
-                    <p className="text-sm leading-relaxed text-slate-600 max-w-2xl">
-                      {srv.description}
-                    </p>
-
-                    {srv.included.length > 0 && (
-                      <ul className="pt-1 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-slate-600">
-                        {srv.included.slice(0, 3).map((item) => (
-                          <li key={item.title} className="inline-flex items-center gap-1.5">
-                            <Check className="w-3.5 h-3.5 text-[#00668A] shrink-0" aria-hidden="true" />
-                            <span>{item.title}</span>
-                          </li>
-                        ))}
-                      </ul>
                     )}
+                    <div className="space-y-2.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#00668A]">
+                        <span>{srv.turnaround}</span>
+                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <span>
+                          {srv.quoteMode === 'Automatic'
+                            ? 'Instant Quotation'
+                            : srv.quoteMode === 'Per-Page'
+                            ? 'Per-Page Quotation'
+                            : 'Owner-Reviewed Quotation'}
+                        </span>
+                      </div>
+
+                      <h4 className="font-display text-2xl font-bold text-[#0F172A]">
+                        {srv.name}
+                      </h4>
+
+                      <p className="text-sm leading-relaxed text-slate-600 max-w-2xl">
+                        {srv.description}
+                      </p>
+
+                      {srv.included.length > 0 && (
+                        <ul className="pt-1 flex flex-wrap gap-x-6 gap-y-1.5 text-xs text-slate-600">
+                          {srv.included.slice(0, 3).map((item) => (
+                            <li key={item.title} className="inline-flex items-center gap-1.5">
+                              <Check className="w-3.5 h-3.5 text-[#00668A] shrink-0" aria-hidden="true" />
+                              <span>{item.title}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   </div>
 
                   <div className="lg:col-span-4 flex flex-col sm:flex-row lg:flex-col sm:items-center lg:items-end justify-between gap-4 lg:border-l lg:border-sky-200/80 lg:pl-6">

@@ -460,15 +460,24 @@ export function CatalogueStudio({
                     onClick={() => setSelectedCategoryName(cat.name)}
                     className="flex-1 min-w-0 text-left flex items-center gap-2.5 py-0.5"
                   >
-                    <span
-                      className={`inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0 ${
-                        isSelected
-                          ? 'bg-[#00668A] text-white'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      <ServiceIcon iconKey={cat.iconKey} className="w-3.5 h-3.5" />
-                    </span>
+                    {cat.image ? (
+                      <img
+                        src={cat.image}
+                        alt={cat.name}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-200 bg-white"
+                      />
+                    ) : (
+                      <span
+                        className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 ${
+                          isSelected
+                            ? 'bg-[#00668A] text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        <ServiceIcon iconKey={cat.iconKey} className="w-3.5 h-3.5" />
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p
                         className={`text-xs font-semibold truncate ${
@@ -853,16 +862,30 @@ export function CatalogueStudio({
                         }`}
                       >
                         <td className="px-5 py-3">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-[#0B192C] text-[13.5px] leading-snug">
-                              {srv.name}
-                            </p>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              {effectiveCategoryName === 'All Categories'
-                                ? `${srv.category} · `
-                                : ''}
-                              {srv.shortSubtitle} · {srv.turnaround}
-                            </p>
+                          <div className="flex items-center gap-3 min-w-0">
+                            {srv.imageUrl ? (
+                              <img
+                                src={srv.imageUrl}
+                                alt={srv.name}
+                                referrerPolicy="no-referrer"
+                                className="w-11 h-11 rounded-lg object-cover shrink-0 border border-slate-200 bg-white"
+                              />
+                            ) : (
+                              <span className="inline-flex items-center justify-center w-11 h-11 rounded-lg bg-slate-100 text-slate-500 shrink-0 border border-slate-200/80">
+                                <ServiceIcon iconKey={srv.iconKey} className="w-4 h-4" />
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#0B192C] text-[13.5px] leading-snug">
+                                {srv.name}
+                              </p>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                {effectiveCategoryName === 'All Categories'
+                                  ? `${srv.category} · `
+                                  : ''}
+                                {srv.shortSubtitle} · {srv.turnaround}
+                              </p>
+                            </div>
                           </div>
                         </td>
                         <td className="px-4 py-3 text-xs text-slate-600">

@@ -182,6 +182,154 @@ interface LegalDocsCache {
 let legalDocsCache: LegalDocsCache | null = null;
 const LEGAL_DOCS_CACHE_TTL_MS = 60_000;
 
+// Catalogue service images map & media storage (zero SQL migration required)
+const SERVICE_IMAGES_STORAGE_PATH = 'catalogue/service-images.json';
+const CATALOGUE_MEDIA_PREFIX = 'catalogue/media/';
+const MAX_CATALOGUE_IMAGE_BYTES = 3 * 1024 * 1024; // 3 MB
+const SAFE_MEDIA_FILE_KEY_REGEX = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/;
+
+interface ServiceImagesCache {
+  checkedAt: number;
+  map: Record<string, string>;
+}
+let serviceImagesCache: ServiceImagesCache | null = null;
+const SERVICE_IMAGES_CACHE_TTL_MS = 60_000;
+
+async function loadServiceImagesMap(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (serviceImagesCache && now - serviceImagesCache.checkedAt < SERVICE_IMAGES_CACHE_TTL_MS) {
+    return serviceImagesCache.map;
+  }
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    serviceImagesCache = { checkedAt: now, map: {} };
+    return {};
+  }
+  try {
+    const { data, error } = await supabase.storage
+      .from(ORDER_DOCUMENTS_BUCKET)
+      .download(SERVICE_IMAGES_STORAGE_PATH);
+    if (error || !data) {
+      serviceImagesCache = { checkedAt: now, map: {} };
+      return {};
+    }
+    const text = await data.text();
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'string' && v.trim() && isValidHttpsImageUrl(v)) {
+        clean[k] = v.trim();
+      }
+    }
+    serviceImagesCache = { checkedAt: now, map: clean };
+    return clean;
+  } catch {
+    serviceImagesCache = { checkedAt: now, map: {} };
+    return {};
+  }
+}
+
+async function saveServiceImageMapping(serviceId: string, imageUrl: string): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+  const current = { ...(await loadServiceImagesMap()) };
+  const trimmed = imageUrl.trim();
+  if (trimmed) {
+    current[serviceId] = trimmed;
+  } else {
+    delete current[serviceId];
+  }
+  const buffer = Buffer.from(JSON.stringify(current, null, 2), 'utf-8');
+  const { error } = await supabase.storage
+    .from(ORDER_DOCUMENTS_BUCKET)
+    .upload(SERVICE_IMAGES_STORAGE_PATH, buffer, {
+      contentType: 'application/json',
+      upsert: true,
+    });
+  if (error) throw error;
+  serviceImagesCache = { checkedAt: Date.now(), map: current };
+}
+
+function attachServiceImages<T extends { id: string }>(
+  services: T[],
+  imageMap: Record<string, string>
+): (T & { imageUrl?: string })[] {
+  return services.map((s) => {
+    const img = imageMap[s.id];
+    return img ? { ...s, imageUrl: img } : s;
+  });
+}
+
+const REVIEWS_STORAGE_PATH = 'reviews/customer-reviews.json';
+const REVIEW_PHOTOS_PREFIX = 'reviews/photos/';
+const MAX_REVIEW_PHOTO_BYTES = 2 * 1024 * 1024;
+const REVIEWS_CACHE_TTL_MS = 60_000;
+const SAFE_REVIEW_PHOTO_PATH_REGEX = /^\/api\/reviews\/photo\/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/;
+
+interface StoredCustomerReview {
+  id: string;
+  orderId: string;
+  serviceId?: string;
+  serviceTitle: string;
+  customerId?: string;
+  customerName: string;
+  customerRole?: string;
+  rating: number;
+  comment: string;
+  photoUrl?: string;
+  allowPublicTestimonial: boolean;
+  approvedForPublic: boolean;
+  createdAt: string;
+  reviewedAt?: string;
+}
+
+let reviewsCache: { checkedAt: number; reviews: StoredCustomerReview[] } | null = null;
+
+async function loadCustomerReviewsFromStorage(): Promise<StoredCustomerReview[]> {
+  const now = Date.now();
+  if (reviewsCache && now - reviewsCache.checkedAt < REVIEWS_CACHE_TTL_MS) {
+    return reviewsCache.reviews;
+  }
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    reviewsCache = { checkedAt: now, reviews: [] };
+    return [];
+  }
+  try {
+    const { data, error } = await supabase.storage
+      .from(ORDER_DOCUMENTS_BUCKET)
+      .download(REVIEWS_STORAGE_PATH);
+    if (error || !data) {
+      reviewsCache = { checkedAt: now, reviews: [] };
+      return [];
+    }
+    const text = await data.text();
+    const parsed = JSON.parse(text);
+    const list: StoredCustomerReview[] = Array.isArray(parsed)
+      ? parsed.filter((r): r is StoredCustomerReview => Boolean(r && typeof r === 'object' && r.id && r.orderId))
+      : [];
+    reviewsCache = { checkedAt: now, reviews: list };
+    return list;
+  } catch {
+    reviewsCache = { checkedAt: now, reviews: [] };
+    return [];
+  }
+}
+
+async function saveCustomerReviewsToStorage(reviews: StoredCustomerReview[]): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+  const buffer = Buffer.from(JSON.stringify(reviews, null, 2), 'utf-8');
+  const { error } = await supabase.storage
+    .from(ORDER_DOCUMENTS_BUCKET)
+    .upload(REVIEWS_STORAGE_PATH, buffer, {
+      contentType: 'application/json',
+      upsert: true,
+    });
+  if (error) throw error;
+  reviewsCache = { checkedAt: Date.now(), reviews };
+}
+
 async function loadLegalDocumentsFromStorage(): Promise<Record<string, unknown> | null> {
   const now = Date.now();
   if (legalDocsCache && now - legalDocsCache.checkedAt < LEGAL_DOCS_CACHE_TTL_MS) {
@@ -602,10 +750,12 @@ export function createApiRouter(): Router {
     }
 
     try {
-      const [services, categories] = await Promise.all([
+      const [rawServices, categories, serviceImagesMap] = await Promise.all([
         fetchAllServices(supabase, false),
         fetchAllCategories(supabase, false),
+        loadServiceImagesMap(),
       ]);
+      const services = attachServiceImages(rawServices, serviceImagesMap);
       res.json({ mode: 'live', services, categories });
     } catch (err) {
       const info = extractSupabaseError(err);
@@ -650,10 +800,12 @@ export function createApiRouter(): Router {
     const isAdmin = profile.role === 'owner' || profile.role === 'staff';
 
     try {
-      const [services, categories] = await Promise.all([
+      const [rawServices, categories, serviceImagesMap] = await Promise.all([
         fetchAllServices(supabase, isAdmin),
         fetchAllCategories(supabase, isAdmin),
+        loadServiceImagesMap(),
       ]);
+      const services = attachServiceImages(rawServices, serviceImagesMap);
 
       const ordersQuery = supabase
         .from('orders')
@@ -2199,8 +2351,9 @@ export function createApiRouter(): Router {
       let provider: 'paystack' | 'manual' = 'manual';
       let paymentType: 'full' | 'deposit' | 'balance' = alreadyPaid > 0 ? 'balance' : 'full';
       const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim();
+      const usingLivePaystack = Boolean(isPaystackConfigured() && paystackKey);
 
-      if (isPaystackConfigured() && paystackKey) {
+      if (usingLivePaystack && paystackKey) {
         const verifyRes = await fetch(
           `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
           {
@@ -2244,6 +2397,7 @@ export function createApiRouter(): Router {
         }
       }
 
+      const recordedMethod = usingLivePaystack ? method : 'Demo Payment (Test Mode)';
       const newPaidAmount = Math.min(totalAmount, alreadyPaid + verifiedAmount);
       const isFullyPaid = newPaidAmount >= totalAmount;
 
@@ -2253,7 +2407,7 @@ export function createApiRouter(): Router {
         quotation_id: quoteId ?? null,
         customer_id: order.customer_id,
         service_title: order.service_title,
-        method,
+        method: recordedMethod,
         amount: verifiedAmount,
         status: 'Confirmed',
       };
@@ -2301,14 +2455,16 @@ export function createApiRouter(): Router {
         await supabase.from('orders').update(baseOrderUpdate).eq('id', order.id);
       }
 
+      const paymentSuffix =
+        paymentType === 'deposit' ? ' deposit' : paymentType === 'balance' ? ' balance' : '';
       await supabase.from('order_timeline_events').insert([
         {
           order_id: order.id,
           stage: 5,
-          title: 'Payment Confirmed',
-          detail: `${method} Ref: ${reference} (₦${verifiedAmount.toLocaleString('en-NG')}${
-            paymentType === 'deposit' ? ' deposit' : paymentType === 'balance' ? ' balance' : ''
-          }).`,
+          title: usingLivePaystack ? 'Payment Confirmed' : 'Demo Payment Recorded (Test Mode)',
+          detail: usingLivePaystack
+            ? `${recordedMethod} Ref: ${reference} (₦${verifiedAmount.toLocaleString('en-NG')}${paymentSuffix}).`
+            : `Demo Payment (Test Mode) Ref: ${reference} (₦${verifiedAmount.toLocaleString('en-NG')}${paymentSuffix}) — Not real money; for testing until Paystack is linked.`,
         },
         ...(Number(order.stage_index) < 6
           ? [
@@ -2316,7 +2472,9 @@ export function createApiRouter(): Router {
                 order_id: order.id,
                 stage: 6,
                 title: 'Work in Progress',
-                detail: 'Payment verified. Assigned to OHIS Cyber Space specialist.',
+                detail: usingLivePaystack
+                  ? 'Payment verified. Assigned to OHIS Cyber Space specialist.'
+                  : 'Demo payment recorded (Test Mode). Assigned to OHIS Cyber Space specialist.',
               },
             ]
           : []),
@@ -2348,7 +2506,7 @@ export function createApiRouter(): Router {
           orderId: String(order.id),
           quoteId,
           serviceTitle: String(order.service_title),
-          method,
+          method: recordedMethod,
           provider,
           paymentType,
           amount: verifiedAmount,
@@ -3296,6 +3454,12 @@ export function createApiRouter(): Router {
       const included = sanitizeIncludedArray(req.body?.included);
       const requiredDocs = sanitizeStringArray(req.body?.requiredDocs, 10, 220);
       const addons = sanitizeAddonsArray(req.body?.addons);
+      const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
+
+      if (!isValidHttpsImageUrl(imageUrl)) {
+        res.status(400).json({ error: 'Service image URL must be an uploaded image or valid https:// link.' });
+        return;
+      }
 
       if (name.length < 2 || category.length < 2 || !VALID_QUOTE_MODES.has(quoteMode)) {
         res.status(400).json({ error: 'Please provide a valid service name, category, and quotation mode.' });
@@ -3412,6 +3576,14 @@ export function createApiRouter(): Router {
           }));
           const { error: addonErr } = await supabase.from('service_addons').insert(addonRows);
           if (addonErr) throw addonErr;
+        }
+
+        if (imageUrl) {
+          try {
+            await saveServiceImageMapping(id, imageUrl);
+          } catch (imgErr) {
+            console.warn('[POST /api/admin/services Image Save Warning]', imgErr);
+          }
         }
 
         invalidateCatalogueCache();
@@ -3595,6 +3767,21 @@ export function createApiRouter(): Router {
             }));
             const { error: insErr } = await supabase.from('service_addons').insert(rows);
             if (insErr) throw insErr;
+          }
+        }
+
+        if (typeof req.body?.imageUrl === 'string') {
+          const cleanImageUrl = req.body.imageUrl.trim();
+          if (!isValidHttpsImageUrl(cleanImageUrl)) {
+            res.status(400).json({
+              error: 'Service image URL must be an uploaded image or valid https:// link.',
+            });
+            return;
+          }
+          try {
+            await saveServiceImageMapping(serviceId, cleanImageUrl);
+          } catch (imgErr) {
+            console.warn('[PATCH /api/admin/services Image Save Warning]', imgErr);
           }
         }
 
@@ -4445,6 +4632,24 @@ export function createApiRouter(): Router {
           return;
         }
 
+        // Prevent publishing a deliverable stage update without a real uploaded deliverable file
+        if (deliverableName) {
+          const { data: uploadedDeliverables, error: delivCheckErr } = await supabase
+            .from('order_files')
+            .select('id, name')
+            .eq('order_id', order.id)
+            .eq('kind', 'deliverable')
+            .limit(1);
+          if (delivCheckErr) throw delivCheckErr;
+          if (!uploadedDeliverables || uploadedDeliverables.length === 0) {
+            res.status(400).json({
+              error:
+                'No deliverable file has been uploaded for this order yet. Please choose a real file from your device and upload it before notifying the customer.',
+            });
+            return;
+          }
+        }
+
         const nextStage = deliverableName ? 7 : Math.min(Number(order.stage_index) + 1, 10);
         const stageTitle = ORDER_STAGES_LIST[nextStage - 1];
         const actionBy =
@@ -5258,6 +5463,406 @@ export function createApiRouter(): Router {
       } catch (err) {
         console.error('[DELETE admin/legal-documents Error]', err);
         res.status(500).json({ error: 'Could not reset legal documents.' });
+      }
+    }
+  );
+
+  // ============================================================================
+  // Catalogue Media Upload & Serving (Services & Categories photos/logos)
+  // ============================================================================
+  router.get('/catalogue/media/:fileKey', async (req, res) => {
+    const fileKey = String(req.params.fileKey || '').trim();
+    if (!SAFE_MEDIA_FILE_KEY_REGEX.test(fileKey)) {
+      res.status(400).end();
+      return;
+    }
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const { data, error } = await supabase.storage
+        .from(ORDER_DOCUMENTS_BUCKET)
+        .download(`${CATALOGUE_MEDIA_PREFIX}${fileKey}`);
+      if (error || !data) {
+        res.status(404).end();
+        return;
+      }
+      const buffer = Buffer.from(await data.arrayBuffer());
+      const detected = detectImageMimeFromMagicBytes(buffer);
+      const extMime = fileKey.endsWith('.webp')
+        ? 'image/webp'
+        : fileKey.endsWith('.jpg') || fileKey.endsWith('.jpeg')
+        ? 'image/jpeg'
+        : 'image/png';
+      res.setHeader('Content-Type', detected || extMime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch {
+      res.status(404).end();
+    }
+  });
+
+  router.post(
+    '/admin/catalogue/media',
+    requireAuth,
+    requireStaffOrOwner,
+    express.raw({
+      type: ['image/png', 'image/jpeg', 'image/webp'],
+      limit: '3mb',
+    }),
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const rawBody = req.body;
+      if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+        res.status(400).json({
+          error: 'Please choose a valid PNG, JPG, or WebP image (max 3 MB).',
+        });
+        return;
+      }
+      if (rawBody.length > MAX_CATALOGUE_IMAGE_BYTES) {
+        res.status(400).json({ error: 'Image must be 3 MB or smaller.' });
+        return;
+      }
+
+      const detectedMime = detectImageMimeFromMagicBytes(rawBody);
+      if (!detectedMime || !ALLOWED_LOGO_MIMES.has(detectedMime)) {
+        res.status(400).json({
+          error: 'Only valid PNG, JPG, or WebP image files are permitted.',
+        });
+        return;
+      }
+
+      const ext =
+        detectedMime === 'image/webp'
+          ? 'webp'
+          : detectedMime === 'image/jpeg'
+          ? 'jpg'
+          : 'png';
+      const fileKey = `catimg_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
+      const storagePath = `${CATALOGUE_MEDIA_PREFIX}${fileKey}`;
+
+      try {
+        const { error: uploadErr } = await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .upload(storagePath, rawBody, {
+            contentType: detectedMime,
+            upsert: false,
+          });
+        if (uploadErr) throw uploadErr;
+
+        res.status(201).json({
+          ok: true,
+          imageUrl: `/api/catalogue/media/${fileKey}`,
+          fileKey,
+        });
+      } catch (err) {
+        console.error('[POST admin/catalogue/media Error]', err);
+        res.status(500).json({
+          error: 'Could not save the image right now. Please try again.',
+        });
+      }
+    }
+  );
+
+  // ============================================================================
+  // Post-Completion Customer Reviews & Public Testimonial Moderation
+  // ============================================================================
+  router.get('/reviews/photo/:fileKey', async (req, res) => {
+    const fileKey = String(req.params.fileKey || '').trim();
+    if (!SAFE_MEDIA_FILE_KEY_REGEX.test(fileKey)) {
+      res.status(400).end();
+      return;
+    }
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const { data, error } = await supabase.storage
+        .from(ORDER_DOCUMENTS_BUCKET)
+        .download(`${REVIEW_PHOTOS_PREFIX}${fileKey}`);
+      if (error || !data) {
+        res.status(404).end();
+        return;
+      }
+      const buffer = Buffer.from(await data.arrayBuffer());
+      const detected = detectImageMimeFromMagicBytes(buffer);
+      const extMime = fileKey.endsWith('.webp')
+        ? 'image/webp'
+        : fileKey.endsWith('.jpg') || fileKey.endsWith('.jpeg')
+        ? 'image/jpeg'
+        : 'image/png';
+      res.setHeader('Content-Type', detected || extMime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch {
+      res.status(404).end();
+    }
+  });
+
+  router.post(
+    '/reviews/photo',
+    requireAuth,
+    express.raw({
+      type: ['image/png', 'image/jpeg', 'image/webp'],
+      limit: '2mb',
+    }),
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const rawBody = req.body;
+      if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+        res.status(400).json({
+          error: 'Please choose a valid PNG, JPG, or WebP picture (max 2 MB).',
+        });
+        return;
+      }
+      if (rawBody.length > MAX_REVIEW_PHOTO_BYTES) {
+        res.status(400).json({ error: 'Picture must be 2 MB or smaller.' });
+        return;
+      }
+
+      const detectedMime = detectImageMimeFromMagicBytes(rawBody);
+      if (!detectedMime || !ALLOWED_LOGO_MIMES.has(detectedMime)) {
+        res.status(400).json({
+          error: 'Only valid PNG, JPG, or WebP image files are permitted.',
+        });
+        return;
+      }
+
+      const ext =
+        detectedMime === 'image/webp'
+          ? 'webp'
+          : detectedMime === 'image/jpeg'
+          ? 'jpg'
+          : 'png';
+      const fileKey = `revimg_${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
+
+      try {
+        const { error: uploadErr } = await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .upload(`${REVIEW_PHOTOS_PREFIX}${fileKey}`, rawBody, {
+            contentType: detectedMime,
+            upsert: false,
+          });
+        if (uploadErr) throw uploadErr;
+
+        res.status(201).json({
+          ok: true,
+          photoUrl: `/api/reviews/photo/${fileKey}`,
+        });
+      } catch (err) {
+        console.error('[POST reviews/photo Error]', err);
+        res.status(500).json({
+          error: 'Could not upload your picture right now. Please try again.',
+        });
+      }
+    }
+  );
+
+  // Publicly approved & customer-consented testimonials only
+  router.get('/reviews/public', async (_req, res) => {
+    const reviews = await loadCustomerReviewsFromStorage();
+    const publicOnly = reviews
+      .filter((r) => r.allowPublicTestimonial === true && r.approvedForPublic === true)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json({ reviews: publicOnly });
+  });
+
+  // Customer's own submitted reviews
+  router.get('/reviews/mine', requireAuth, async (req: AuthedRequest, res) => {
+    const profile = req.authProfile!;
+    const reviews = await loadCustomerReviewsFromStorage();
+    const mine = reviews
+      .filter((r) => r.customerId === profile.clerkUserId)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    res.json({ reviews: mine });
+  });
+
+  // Submit review after completing an order (Stage 10)
+  router.post('/orders/:orderId/review', requireAuth, async (req: AuthedRequest, res) => {
+    const supabase = requireSupabase(res);
+    if (!supabase) return;
+
+    const profile = req.authProfile!;
+    const orderId = String(req.params.orderId || '').trim();
+    const ratingNum = Math.round(Number(req.body?.rating));
+    const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 1000) : '';
+    const customerRole =
+      typeof req.body?.customerRole === 'string' ? req.body.customerRole.trim().slice(0, 80) : '';
+    const photoUrlRaw = typeof req.body?.photoUrl === 'string' ? req.body.photoUrl.trim() : '';
+    const allowPublicTestimonial = Boolean(req.body?.allowPublicTestimonial);
+
+    if (!Number.isFinite(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+      res.status(400).json({ error: 'Please select a star rating between 1 and 5.' });
+      return;
+    }
+    if (comment.length < 5) {
+      res.status(400).json({ error: 'Please write at least a short comment (5 characters minimum).' });
+      return;
+    }
+    if (photoUrlRaw && !SAFE_REVIEW_PHOTO_PATH_REGEX.test(photoUrlRaw)) {
+      res.status(400).json({ error: 'Invalid review photo reference.' });
+      return;
+    }
+
+    try {
+      const { data: order, error: ordErr } = await supabase
+        .from('orders')
+        .select('id, service_id, service_title, customer_id, customer_name, stage_index')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (ordErr) throw ordErr;
+      if (!order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+
+      if (String(order.customer_id) !== profile.clerkUserId) {
+        res.status(403).json({ error: 'Only the customer who placed this order can submit a review.' });
+        return;
+      }
+
+      if (Number(order.stage_index ?? 0) < 10) {
+        res.status(400).json({ error: 'You can submit a review once your order delivery is confirmed.' });
+        return;
+      }
+
+      const existing = await loadCustomerReviewsFromStorage();
+      const nowIso = new Date().toISOString();
+      const existingIdx = existing.findIndex(
+        (r) => r.orderId === orderId && r.customerId === profile.clerkUserId
+      );
+
+      const savedReview: StoredCustomerReview = {
+        id:
+          existingIdx >= 0
+            ? existing[existingIdx].id
+            : `rev-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        orderId: String(order.id),
+        serviceId: order.service_id ? String(order.service_id) : undefined,
+        serviceTitle: String(order.service_title || 'OHIS Cyber Space Service'),
+        customerId: profile.clerkUserId,
+        customerName: profile.fullName || String(order.customer_name || 'OHIS Customer'),
+        customerRole: customerRole || undefined,
+        rating: ratingNum,
+        comment,
+        photoUrl: photoUrlRaw || undefined,
+        allowPublicTestimonial,
+        approvedForPublic: false,
+        createdAt: existingIdx >= 0 ? existing[existingIdx].createdAt : nowIso,
+        reviewedAt: nowIso,
+      };
+
+      const nextList =
+        existingIdx >= 0
+          ? existing.map((r, i) => (i === existingIdx ? savedReview : r))
+          : [savedReview, ...existing];
+
+      await saveCustomerReviewsToStorage(nextList);
+
+      void sendTransactionalEmail({
+        to: getOwnerNotificationEmails(),
+        subject: `New ${ratingNum}★ Customer Review (${order.id}) — OHIS Cyber Space`,
+        heading: `${savedReview.customerName} rated ${savedReview.serviceTitle} (${ratingNum}/5)`,
+        intro: allowPublicTestimonial
+          ? 'The customer allowed you to feature this review publicly in the Testimonials section once you approve it in the Admin Portal.'
+          : 'This review is private feedback for the OHIS Cyber Space team only (customer did not opt into public testimonial display).',
+        details: [
+          { label: 'Order Reference', value: savedReview.orderId },
+          { label: 'Service', value: savedReview.serviceTitle },
+          { label: 'Rating', value: `${ratingNum} / 5` },
+          {
+            label: 'Public Testimonial Consent',
+            value: allowPublicTestimonial ? 'Allowed (Awaiting Your Approval)' : 'Private to Admin Only',
+          },
+        ],
+        actionNote: comment.slice(0, 600),
+      });
+
+      res.status(201).json({ ok: true, review: savedReview });
+    } catch (err) {
+      console.error('[POST orders/:orderId/review Error]', err);
+      res.status(500).json({ error: 'Could not save your review right now. Please try again.' });
+    }
+  });
+
+  // Main Admin Portal: view ALL customer reviews (consented + private)
+  router.get('/admin/reviews', requireAuth, requireStaffOrOwner, async (_req, res) => {
+    const reviews = await loadCustomerReviewsFromStorage();
+    const sorted = [...reviews].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    res.json({ reviews: sorted });
+  });
+
+  // Owner approves/unpublishes a consented review for the public Testimonials section
+  router.patch(
+    '/admin/reviews/:reviewId',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const reviewId = String(req.params.reviewId || '').trim();
+      const approved = Boolean(req.body?.approvedForPublic);
+
+      try {
+        const reviews = await loadCustomerReviewsFromStorage();
+        const target = reviews.find((r) => r.id === reviewId);
+        if (!target) {
+          res.status(404).json({ error: 'Review not found.' });
+          return;
+        }
+        if (approved && !target.allowPublicTestimonial) {
+          res.status(400).json({
+            error:
+              'This customer chose to keep their review private. Only consented reviews can be published publicly.',
+          });
+          return;
+        }
+
+        const updated: StoredCustomerReview = {
+          ...target,
+          approvedForPublic: approved,
+          reviewedAt: new Date().toISOString(),
+        };
+        const nextList = reviews.map((r) => (r.id === reviewId ? updated : r));
+        await saveCustomerReviewsToStorage(nextList);
+
+        res.json({ ok: true, review: updated });
+      } catch (err) {
+        console.error('[PATCH admin/reviews/:reviewId Error]', err);
+        res.status(500).json({ error: 'Could not update review visibility.' });
+      }
+    }
+  );
+
+  router.delete(
+    '/admin/reviews/:reviewId',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const reviewId = String(req.params.reviewId || '').trim();
+      try {
+        const reviews = await loadCustomerReviewsFromStorage();
+        const exists = reviews.some((r) => r.id === reviewId);
+        if (!exists) {
+          res.status(404).json({ error: 'Review not found.' });
+          return;
+        }
+        const nextList = reviews.filter((r) => r.id !== reviewId);
+        await saveCustomerReviewsToStorage(nextList);
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[DELETE admin/reviews/:reviewId Error]', err);
+        res.status(500).json({ error: 'Could not delete review.' });
       }
     }
   );

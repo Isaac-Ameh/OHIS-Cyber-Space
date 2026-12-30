@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ImagePlus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import type {
   CategoryPricingDefaults,
   QuoteMode,
@@ -30,6 +30,7 @@ interface CategoryEditorModalProps {
   onClose: () => void;
   onCreate: (payload: Omit<ServiceCategoryItem, 'id' | 'sortOrder' | 'isActive'>) => Promise<boolean>;
   onUpdate: (categoryId: string, updates: CategoryUpdatePayload) => Promise<boolean>;
+  onUploadImage?: (file: File) => Promise<{ ok: boolean; imageUrl?: string; error?: string }>;
 }
 
 export function CategoryEditorModal({
@@ -37,6 +38,7 @@ export function CategoryEditorModal({
   onClose,
   onCreate,
   onUpdate,
+  onUploadImage,
 }: CategoryEditorModalProps) {
   const isEditing = Boolean(initialCategory);
   const existingDefaults = initialCategory?.pricingDefaults;
@@ -45,6 +47,8 @@ export function CategoryEditorModal({
   const [displayTitle, setDisplayTitle] = useState(initialCategory?.displayTitle ?? '');
   const [description, setDescription] = useState(initialCategory?.description ?? '');
   const [image, setImage] = useState(initialCategory?.image ?? '');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const [iconKey, setIconKey] = useState<ServiceIconKey>(
     initialCategory?.iconKey ?? 'description'
   );
@@ -87,6 +91,24 @@ export function CategoryEditorModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, saving]);
 
+  const handleUploadFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !onUploadImage) return;
+    setError(null);
+    setUploadingImage(true);
+    try {
+      const res = await onUploadImage(file);
+      if (res.ok && res.imageUrl) {
+        setImage(res.imageUrl);
+      } else if (res.error) {
+        setError(res.error);
+      }
+    } finally {
+      setUploadingImage(false);
+      if (imageInputRef.current) imageInputRef.current.value = '';
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
@@ -95,9 +117,14 @@ export function CategoryEditorModal({
       return;
     }
     const trimmedImage = image.trim();
-    if (trimmedImage && !trimmedImage.startsWith('https://')) {
+    const isAllowedImage =
+      !trimmedImage ||
+      trimmedImage.startsWith('https://') ||
+      trimmedImage.startsWith('/api/catalogue/media/') ||
+      trimmedImage.startsWith('data:image/');
+    if (!isAllowedImage) {
       setError(
-        'Cover image URL must begin with https:// (or leave blank for a clean branded header).'
+        'Please upload an image from your device or enter a valid https:// image link.'
       );
       return;
     }
@@ -251,18 +278,77 @@ export function CategoryEditorModal({
             />
           </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-[#0B192C]">
-              Cover Image URL (Optional https:// link)
-            </span>
-            <input
-              type="url"
-              value={image}
-              onChange={(e) => setImage(e.target.value)}
-              placeholder="https://images.unsplash.com/..."
-              className="px-3.5 py-2.5 rounded-[10px] border border-slate-300 text-sm text-[#0B192C] focus:border-[#00668A] focus:outline-none"
-            />
-          </label>
+          {/* Category Cover Photo / Logo Upload */}
+          <div className="rounded-xl border border-slate-200 bg-[#F8FBFE] p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-[#0B192C]">
+                  Category Cover Image / Picture
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Upload a photo or logo from your phone or computer (PNG, JPG, or WebP, max 3 MB).
+                </p>
+              </div>
+              {image && (
+                <button
+                  type="button"
+                  onClick={() => setImage('')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline shrink-0"
+                >
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+
+            {image && (
+              <div className="relative w-full aspect-[16/9] max-h-44 rounded-lg overflow-hidden border border-slate-200 bg-white">
+                <img
+                  src={image}
+                  alt={displayTitle || name || 'Category cover preview'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {onUploadImage && (
+                <>
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => void handleUploadFileChange(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingImage}
+                    onClick={() => imageInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B192C] text-white text-xs font-semibold hover:bg-[#00668A] disabled:opacity-55 transition-colors"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {uploadingImage
+                        ? 'Uploading...'
+                        : image
+                        ? 'Replace Picture'
+                        : 'Upload Picture from Device'}
+                    </span>
+                  </button>
+                </>
+              )}
+              <input
+                type="text"
+                value={image}
+                onChange={(e) => setImage(e.target.value)}
+                placeholder="Or paste an https:// image link"
+                aria-label="Cover image URL"
+                className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+              />
+            </div>
+          </div>
 
           <div className="space-y-2">
             <span className="text-xs font-semibold text-[#0B192C]">Category Icon</span>

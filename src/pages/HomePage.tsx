@@ -10,12 +10,15 @@ import {
   FileText,
   Headset,
   Laptop,
+  Mail,
+  MessageCircle,
   MessageSquare,
   PackageCheck,
   Receipt,
   Search,
   Send,
   ShieldCheck,
+  Star,
 } from 'lucide-react';
 import { EditorialCtaBand } from '../components/EditorialCtaBand';
 import { OhisMark } from '../components/OhisMark';
@@ -25,7 +28,7 @@ import { SafeImage } from '../components/SafeImage';
 import { ServiceCategoriesSection } from '../components/ServiceCategoriesSection';
 import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
-import { resolveServiceProposalMode } from '../data/pricing';
+import { buildWhatsAppSupportUrl, resolveServiceProposalMode } from '../data/pricing';
 import { ASSETS, formatNaira } from '../data/seed';
 
 const JOURNEY_STEPS = [
@@ -114,7 +117,15 @@ const FAQS = [
 ];
 
 export function HomePage() {
-  const { services, navigate, openPortal, openRequestWithHandoff, openContactSupport } = useApp();
+  const {
+    categories,
+    services,
+    publicReviews,
+    navigate,
+    openPortal,
+    openRequestWithHandoff,
+    openContactSupport,
+  } = useApp();
   const [searchText, setSearchText] = useState('');
   const [openFaq, setOpenFaq] = useState<number>(0);
 
@@ -423,6 +434,79 @@ export function HomePage() {
               </button>
             ))}
           </div>
+
+          {/* Always-Visible Short 3-Step Process Strip */}
+          <div className="pt-4 border-t border-sky-200/90 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-[#0369A1] shrink-0">01</span>
+              <p className="text-[#1E3A5F] leading-snug">
+                <strong className="text-[#0B1F3A] font-semibold">
+                  Choose a service or tell us what you need
+                </strong>{' '}
+                — pick from our catalogue or message us directly.
+              </p>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-[#0369A1] shrink-0">02</span>
+              <p className="text-[#1E3A5F] leading-snug">
+                <strong className="text-[#0B1F3A] font-semibold">
+                  We confirm your price before work begins
+                </strong>{' '}
+                — clear Naira pricing upfront with zero surprises.
+              </p>
+            </div>
+            <div className="flex items-start gap-2.5">
+              <span className="font-mono font-bold text-[#0369A1] shrink-0">03</span>
+              <p className="text-[#1E3A5F] leading-snug">
+                <strong className="text-[#0B1F3A] font-semibold">
+                  Track progress &amp; download your files
+                </strong>{' '}
+                — review finished work privately inside your portal.
+              </p>
+            </div>
+          </div>
+
+          {/* Always-Visible Contact & Trust Policy Links */}
+          <div className="pt-3.5 border-t border-sky-200/80 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <a
+                href={buildWhatsAppSupportUrl(
+                  'Hello OHIS Cyber Space, I would like to ask about a digital service.'
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-semibold text-[#15803D] hover:text-[#166534] transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>WhatsApp: 0911 338 0413</span>
+              </a>
+              <span className="text-sky-300" aria-hidden="true">·</span>
+              <a
+                href="mailto:ohisexceptionals@gmail.com"
+                className="inline-flex items-center gap-1.5 font-semibold text-[#0B1F3A] hover:text-[#0369A1] transition-colors"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#0369A1] shrink-0" aria-hidden="true" />
+                <span>ohisexceptionals@gmail.com</span>
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#33506E]">
+              <button
+                type="button"
+                onClick={() => navigate('privacy')}
+                className="font-medium hover:text-[#0369A1] underline underline-offset-4"
+              >
+                How your files are handled
+              </button>
+              <span className="text-sky-300" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => navigate('terms')}
+                className="font-medium hover:text-[#0369A1] underline underline-offset-4"
+              >
+                Revisions, refunds &amp; cancellations
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -457,19 +541,42 @@ export function HomePage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
               {displayedFeatured.map((svc, idx) => {
                 const mode = resolveServiceProposalMode(svc, 'Standard', 1);
+                const cardImg =
+                  svc.imageUrl || categories.find((c) => c.name === svc.category)?.image || '';
                 return (
                   <Reveal key={svc.id} delayMs={idx * 55} className="flex">
-                    <article className="w-full rounded-2xl bg-[#F2F9FF] border border-sky-300/80 p-5 sm:p-6 flex flex-col justify-between gap-5 hover:border-[#0369A1] hover:shadow-[0_18px_36px_-24px_rgba(11,31,58,0.28)] transition-all duration-200">
-                      <div className="space-y-3.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-[#0B1F3A] text-[#38BDF8]">
-                            <ServiceIcon iconKey={svc.iconKey} className="w-5 h-5" />
-                          </span>
-                          <span className="text-xs font-medium text-[#33506E] text-right">
-                            {mode}
-                          </span>
+                    <article className="group w-full rounded-2xl bg-[#F2F9FF] border border-sky-300/80 overflow-hidden flex flex-col justify-between hover:border-[#0369A1] hover:shadow-[0_18px_36px_-24px_rgba(11,31,58,0.28)] transition-all duration-200">
+                      <div>
+                        <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0B1F3A]">
+                          {cardImg ? (
+                            <>
+                              <SafeImage
+                                src={cardImg}
+                                alt={svc.name}
+                                fallbackLabel={svc.name}
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                              />
+                              <div
+                                className="absolute inset-0 bg-gradient-to-t from-[#0B1F3A]/65 via-[#0B1F3A]/15 to-transparent"
+                                aria-hidden="true"
+                              />
+                            </>
+                          ) : (
+                            <div className="w-full h-full bg-gradient-to-br from-[#0B1F3A] via-[#12345C] to-[#0369A1] flex items-center justify-center">
+                              <ServiceIcon iconKey={svc.iconKey} className="w-10 h-10 text-[#7DD3FC]/80" />
+                            </div>
+                          )}
+                          <div className="absolute inset-x-3.5 bottom-2.5 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0B1F3A]/85 border border-sky-300/30 text-[#7DD3FC] backdrop-blur-xs">
+                              <ServiceIcon iconKey={svc.iconKey} className="w-4 h-4" />
+                            </span>
+                            <span className="text-[11px] font-semibold text-white drop-shadow-xs">
+                              {mode}
+                            </span>
+                          </div>
                         </div>
-                        <div className="space-y-1.5">
+
+                        <div className="p-5 sm:p-6 pb-4 space-y-1.5">
                           <h3 className="font-display text-xl font-bold text-[#0B1F3A] leading-snug">
                             {svc.name}
                           </h3>
@@ -482,7 +589,7 @@ export function HomePage() {
                         </div>
                       </div>
 
-                      <div className="pt-4 border-t border-sky-200/80 flex flex-wrap items-end justify-between gap-3">
+                      <div className="px-5 sm:px-6 pb-5 sm:pb-6 pt-4 border-t border-sky-200/80 flex flex-wrap items-end justify-between gap-3">
                         <div>
                           <p className="text-[11px] font-medium text-[#5A7FA3]">Starting from</p>
                           <p className="font-display text-2xl font-bold text-[#0B1F3A] tabular-nums">
@@ -910,35 +1017,70 @@ export function HomePage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-7 items-stretch">
             {[
+              ...publicReviews.map((rev) => ({
+                id: rev.id,
+                quote: rev.comment,
+                name: rev.customerName,
+                role: rev.customerRole
+                  ? `${rev.customerRole} · ${rev.serviceTitle}`
+                  : `Verified Customer · ${rev.serviceTitle}`,
+                avatar: rev.photoUrl,
+                rating: rev.rating,
+              })),
               {
+                id: 'default-amina',
                 quote:
                   'I needed my final-year project compiled and formatted on a tight deadline. I uploaded my chapters at night and had the print-ready PDF by morning.',
                 name: 'Amina Bello',
                 role: 'Final-Year Student · UNILAG',
                 avatar: ASSETS.avatarAmina,
+                rating: 5,
               },
               {
+                id: 'default-chinedu',
                 quote:
                   'Finding the right CV and cover letter package took two minutes. Approving the quote, paying with Paystack, and tracking progress felt completely effortless.',
                 name: 'Chinedu Okafor',
                 role: 'Graduate Trainee · Abuja',
+                avatar: undefined,
+                rating: 5,
               },
               {
+                id: 'default-folake',
                 quote:
                   'My sister’s exam registration went smoothly without leaving home. Whenever we had a question, support answered directly inside the order thread.',
                 name: 'Folake Adeyemi',
                 role: 'Small Business Owner · Ibadan',
+                avatar: undefined,
+                rating: 5,
               },
             ].map((t, idx) => (
-              <Reveal key={t.name} delayMs={idx * 90} className="flex">
+              <Reveal key={t.id} delayMs={Math.min(idx * 90, 270)} className="flex">
                 <figure className="w-full rounded-2xl bg-[#F2F9FF] border border-sky-300/80 border-t-[3px] border-t-[#0B1F3A] p-7 sm:p-8 shadow-[0_14px_34px_-22px_rgba(11,31,58,0.22)] hover:shadow-[0_22px_44px_-22px_rgba(11,31,58,0.3)] hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between gap-7">
                   <div className="space-y-3">
-                    <span
-                      className="block font-display text-5xl leading-none text-[#7DD3FC] select-none -mb-2"
-                      aria-hidden="true"
-                    >
-                      “
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="block font-display text-5xl leading-none text-[#7DD3FC] select-none -mb-2"
+                        aria-hidden="true"
+                      >
+                        “
+                      </span>
+                      <div
+                        className="inline-flex items-center gap-0.5"
+                        aria-label={`${t.rating} out of 5 stars`}
+                      >
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            className={`w-3.5 h-3.5 ${
+                              s <= t.rating
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-sky-200'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
                     <blockquote className="text-sm sm:text-[15px] leading-relaxed text-[#1E3A5F]">
                       {t.quote}
                     </blockquote>
@@ -957,11 +1099,13 @@ export function HomePage() {
                         {t.name
                           .split(' ')
                           .map((p) => p[0])
-                          .join('')}
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase()}
                       </span>
                     )}
                     <div>
-                      <p className="text-sm font-semibold text-[#0B1F3A]">{t.name}</p>
+                      <p className="text-sm font-semibold text-[#0B192C]">{t.name}</p>
                       <p className="text-xs text-[#4B6B8A]">{t.role}</p>
                     </div>
                   </figcaption>

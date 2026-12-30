@@ -22,6 +22,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Star,
   Tag,
   Upload,
   UserCheck,
@@ -32,6 +33,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { BrandLogoManagerCard } from '../components/admin/BrandLogoManagerCard';
 import { LegalDocumentsManagerCard } from '../components/admin/LegalDocumentsManagerCard';
+import { ReviewsManagerCard } from '../components/admin/ReviewsManagerCard';
 import { BulkImportModal } from '../components/admin/BulkImportModal';
 import { CatalogueStudio } from '../components/admin/CatalogueStudio';
 import { CategoryEditorModal } from '../components/admin/CategoryEditorModal';
@@ -55,6 +57,7 @@ type AdminTab =
   | 'services'
   | 'customers'
   | 'messages'
+  | 'reviews'
   | 'reports'
   | 'team';
 type OrderFilter = 'all' | 'needs-quote' | 'awaiting-payment' | 'in-progress' | 'completed';
@@ -94,6 +97,10 @@ const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
     title: 'Messages & Escalations',
     subtitle: 'Direct customer order threads and escalations handed off from OHIS',
   },
+  reviews: {
+    title: 'Customer Reviews & Testimonials',
+    subtitle: 'Read every post-order review and approve consented reviews for your public homepage',
+  },
   reports: {
     title: 'Reports & Activity',
     subtitle: 'Revenue, outstanding balances, popular services, and live business activity',
@@ -115,6 +122,7 @@ export function AdminDashboardPage() {
     customers,
     teamMembers,
     staffInvites,
+    adminReviews,
     currentUserProfile,
     isOwnerUser,
     isPrimaryOwnerUser,
@@ -158,6 +166,9 @@ export function AdminDashboardPage() {
     adminUpdateMemberSpecialties,
     adminInviteStaff,
     adminRevokeStaffInvite,
+    adminUploadCatalogueImage,
+    adminToggleReviewApproval,
+    adminDeleteReview,
   } = useApp();
   const { clerkConfigured, isSignedIn, paystackConfigured, emailConfigured } = useAppAuth();
 
@@ -496,13 +507,14 @@ export function AdminDashboardPage() {
   const handleQuickDeliverSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetId = effectiveQuickDeliverOrderId;
-    const name = quickDeliverRaw?.name || quickDeliverName.trim();
-    if (!targetId || !name) return;
+    if (!targetId || !quickDeliverRaw) return;
     setQuickDelivering(true);
     try {
-      await adminAdvanceStage(targetId, name, quickDeliverRaw ?? undefined);
-      setQuickDeliverRaw(null);
-      setQuickDeliverName('');
+      const ok = await adminAdvanceStage(targetId, quickDeliverRaw.name, quickDeliverRaw);
+      if (ok) {
+        setQuickDeliverRaw(null);
+        setQuickDeliverName('');
+      }
     } finally {
       setQuickDelivering(false);
     }
@@ -559,6 +571,7 @@ export function AdminDashboardPage() {
         features: [...(t.features ?? [])],
       })),
       iconKey: srv.iconKey,
+      imageUrl: srv.imageUrl,
       featured: false,
     });
   };
@@ -676,6 +689,12 @@ export function AdminDashboardPage() {
       Icon: MessageSquare,
       count: openEscalations.length,
       urgent: openEscalations.length > 0,
+    },
+    {
+      id: 'reviews',
+      label: 'Customer Reviews',
+      Icon: Star,
+      count: adminReviews.length,
     },
     { id: 'reports', label: 'Reports & Activity', Icon: BarChart3 },
     { id: 'team', label: 'Brand & Team', Icon: ShieldCheck },
@@ -2005,25 +2024,23 @@ export function AdminDashboardPage() {
                       onChange={(e) => {
                         const f = e.target.files?.[0] ?? null;
                         setQuickDeliverRaw(f);
-                        if (f) setQuickDeliverName(f.name);
+                        setQuickDeliverName(f ? f.name : '');
                       }}
-                      className="md:col-span-3 block w-full text-xs text-slate-600 file:mr-2 file:px-2.5 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-[#F8FBFE] file:text-xs file:font-semibold"
-                    />
-                    <input
-                      type="text"
-                      value={quickDeliverName}
-                      onChange={(e) => setQuickDeliverName(e.target.value)}
-                      placeholder="Deliverable filename (e.g. Final_CV.pdf)"
-                      className="md:col-span-3 px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs text-[#0B192C] focus:border-[#00668A] focus:outline-none"
+                      className="md:col-span-5 block w-full text-xs text-slate-600 file:mr-2 file:px-2.5 file:py-1.5 file:rounded-lg file:border file:border-slate-300 file:bg-[#F8FBFE] file:text-xs file:font-semibold"
                     />
                     <button
                       type="submit"
-                      disabled={quickDelivering || (!quickDeliverRaw && !quickDeliverName.trim())}
-                      className="md:col-span-2 px-4 py-2 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-50 whitespace-nowrap"
+                      disabled={quickDelivering || !quickDeliverRaw}
+                      className="md:col-span-3 px-4 py-2 rounded-lg bg-[#00668A] text-white text-xs font-semibold hover:bg-[#00516E] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
                     >
-                      {quickDelivering ? 'Publishing...' : 'Publish File'}
+                      {quickDelivering ? 'Uploading & Publishing...' : 'Upload & Publish File'}
                     </button>
                   </div>
+                  <p className="text-[11px] text-slate-500">
+                    {quickDeliverName
+                      ? `Selected file: ${quickDeliverName}`
+                      : 'Choose a real file from your device before publishing to the customer.'}
+                  </p>
                 </form>
               )}
 
@@ -2676,6 +2693,15 @@ export function AdminDashboardPage() {
               </section>
             </div>
           )}
+
+          {activeTab === 'reviews' && (
+            <ReviewsManagerCard
+              reviews={adminReviews}
+              isOwner={isOwnerUser}
+              onToggleApprove={adminToggleReviewApproval}
+              onDelete={adminDeleteReview}
+            />
+          )}
         </main>
       </div>
 
@@ -2714,6 +2740,7 @@ export function AdminDashboardPage() {
             setServiceModalDefaultCategory(undefined);
           }}
           onSave={handleSaveService}
+          onUploadImage={adminUploadCatalogueImage}
           onOpenNewCategory={() => {
             setEditingCategory(null);
             setCategoryModalOpen(true);
@@ -2730,6 +2757,7 @@ export function AdminDashboardPage() {
           }}
           onCreate={adminCreateCategory}
           onUpdate={adminUpdateCategory}
+          onUploadImage={adminUploadCatalogueImage}
         />
       )}
 

@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, Loader2, Lock } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ExternalLink, Loader2, Lock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
 import { getServiceDefaults } from '../data/pricing';
 import { formatNaira } from '../data/seed';
 import { PortalLayout } from '../components/PortalLayout';
-
-type MethodTab = 'Paystack Card' | 'Bank Transfer' | 'USSD';
 
 export function PaymentsPage() {
   const {
@@ -54,11 +52,7 @@ export function PaymentsPage() {
     [allReceipts, isLiveBackend, currentUserProfile]
   );
 
-  const [method, setMethod] = useState<MethodTab>('Paystack Card');
   const [paymentChoice, setPaymentChoice] = useState<'full' | 'deposit'>('full');
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [cvv, setCvv] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [verifyingCallback, setVerifyingCallback] = useState(false);
@@ -182,26 +176,13 @@ export function PaymentsPage() {
     e.preventDefault();
     if (!activeItem) return;
 
-    // Validate simulated local card fields only when NOT redirecting to live Paystack hosted checkout
-    if (!isLivePaystack && method === 'Paystack Card') {
-      const digits = cardNumber.replace(/\s+/g, '');
-      if (digits.length < 12) {
-        setFormError('Enter a valid card number (at least 12 digits) to continue.');
-        return;
-      }
-      if (!expiry.trim() || cvv.trim().length < 3) {
-        setFormError('Please provide both expiry date and 3-digit CVV.');
-        return;
-      }
-    }
-
     setFormError(null);
     setProcessing(true);
     try {
       const res = await approveAndPayOrder({
         orderId: activeItem.orderId,
         quoteId: activeItem.quoteId,
-        method,
+        method: isLivePaystack ? 'Paystack Card' : 'Demo Payment (Test Mode)',
         amount: amountToPayNow,
         paymentType: effectivePaymentType,
       });
@@ -265,11 +246,24 @@ export function PaymentsPage() {
             <form onSubmit={handlePay} className="md:col-span-7 flex flex-col gap-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-headline text-xl sm:text-2xl font-bold text-on-surface">
-                  Paystack Secure Checkout
+                  {isLivePaystack ? 'Paystack Secure Checkout' : 'Checkout (Test Mode)'}
                 </h2>
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success whitespace-nowrap">
-                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{isLivePaystack ? 'Live Paystack' : '256-bit SSL'}</span>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
+                    isLivePaystack ? 'text-success' : 'text-amber-700'
+                  }`}
+                >
+                  {isLivePaystack ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Live Paystack</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Paystack Not Linked Yet</span>
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -320,123 +314,60 @@ export function PaymentsPage() {
                   </p>
                 </div>
               ) : (
-                <>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Payment method">
-                    {(['Paystack Card', 'Bank Transfer', 'USSD'] as MethodTab[]).map((tab) => {
-                      const active = method === tab;
-                      const label = tab === 'Paystack Card' ? 'Debit Card' : tab;
-                      return (
-                        <button
-                          key={tab}
-                          type="button"
-                          onClick={() => {
-                            setMethod(tab);
-                            setFormError(null);
-                          }}
-                          className={`px-4 py-2 rounded-[10px] text-xs font-semibold border whitespace-nowrap transition-colors ${
-                            active
-                              ? 'bg-secondary-container text-on-secondary-container border-brand-sky'
-                              : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:border-brand-sky'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {method === 'Paystack Card' && (
-                    <div className="flex flex-col gap-4">
-                      <label className="flex flex-col gap-1.5">
-                        <span className="text-xs font-semibold text-on-surface">Card Number</span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={cardNumber}
-                          onChange={(e) => setCardNumber(e.target.value)}
-                          placeholder="5399 8300 0000 4218"
-                          className="w-full px-3.5 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant font-mono text-[13px] focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
-                        />
-                      </label>
-                      <div className="grid grid-cols-2 gap-4">
-                        <label className="flex flex-col gap-1.5">
-                          <span className="text-xs font-semibold text-on-surface">Expiry Date</span>
-                          <input
-                            type="text"
-                            value={expiry}
-                            onChange={(e) => setExpiry(e.target.value)}
-                            placeholder="09 / 28"
-                            className="w-full px-3.5 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant font-mono text-[13px] focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-1.5">
-                          <span className="text-xs font-semibold text-on-surface">CVV</span>
-                          <input
-                            type="password"
-                            inputMode="numeric"
-                            maxLength={4}
-                            value={cvv}
-                            onChange={(e) => setCvv(e.target.value)}
-                            placeholder="•••"
-                            className="w-full px-3.5 py-2.5 rounded-[10px] bg-surface-container-low border border-outline-variant font-mono text-[13px] focus:border-primary focus:outline-none focus:ring-2 focus:ring-brand-sky/30"
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  )}
-
-                  {method === 'Bank Transfer' && (
-                    <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-1.5 text-sm">
-                      <p className="font-semibold text-on-surface">Virtual Account Details</p>
-                      <p className="text-on-surface-variant">Bank: Wema Bank (Paystack Titan)</p>
-                      <p className="font-mono text-base font-semibold text-primary tabular-nums">
-                        9940 8122 04
-                      </p>
-                      <p className="text-xs text-on-surface-variant">
-                        Transfer {formatNaira(amountToPayNow)} and click confirm below to issue your receipt.
-                      </p>
-                    </div>
-                  )}
-
-                  {method === 'USSD' && (
-                    <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col gap-1.5 text-sm">
-                      <p className="font-semibold text-on-surface">Dial USSD Code</p>
-                      <p className="font-mono text-base font-semibold text-primary tabular-nums">
-                        *737*50*{amountToPayNow}*842#
-                      </p>
-                      <p className="text-xs text-on-surface-variant">
-                        Complete the prompt on your phone, then click confirm below.
-                      </p>
-                    </div>
-                  )}
-                </>
+                <div className="p-4 sm:p-5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5 text-sm">
+                  <p className="font-semibold text-amber-950 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                    <span>Paystack is not linked yet</span>
+                  </p>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    Live online payments via Paystack have not been connected yet. You can continue below with a <strong>Demo Payment (Test Mode)</strong> to test the full order tracking, file upload, and delivery experience.
+                  </p>
+                  <p className="text-[11px] font-semibold text-amber-800 pt-1">
+                    Disclaimer: No real money is charged — this test checkout is strictly for testing until live Paystack is activated.
+                  </p>
+                </div>
               )}
 
               {formError && <p className="text-xs font-medium text-error">{formError}</p>}
 
-              <button
-                type="submit"
-                disabled={processing}
-                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[10px] bg-primary text-on-primary text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity"
-              >
-                {processing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    <span>{isLivePaystack ? 'Connecting to Paystack...' : 'Confirming Payment...'}</span>
-                  </>
-                ) : (
-                  <>
+              <div className="space-y-2">
+                <button
+                  type="submit"
+                  disabled={processing}
+                  className="w-full inline-flex items-center justify-center gap-2 px-6 py-3 rounded-[10px] bg-primary text-on-primary text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity"
+                >
+                  {processing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      <span>
+                        {isLivePaystack
+                          ? 'Connecting to Paystack...'
+                          : 'Recording Demo Payment...'}
+                      </span>
+                    </>
+                  ) : isLivePaystack ? (
+                    <>
+                      <span>
+                        {isBalanceSettlement
+                          ? `Pay Outstanding Balance (${formatNaira(amountToPayNow)})`
+                          : effectivePaymentType === 'deposit'
+                          ? `Pay ${depositRules.percent}% Deposit (${formatNaira(amountToPayNow)})`
+                          : `Pay ${formatNaira(amountToPayNow)} via Paystack`}
+                      </span>
+                      <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                    </>
+                  ) : (
                     <span>
-                      {isBalanceSettlement
-                        ? `Pay Outstanding Balance (${formatNaira(amountToPayNow)})`
-                        : effectivePaymentType === 'deposit'
-                        ? `Pay ${depositRules.percent}% Deposit (${formatNaira(amountToPayNow)})`
-                        : `Pay ${formatNaira(amountToPayNow)} via Paystack`}
+                      Continue with Demo Payment ({formatNaira(amountToPayNow)} · Test Mode)
                     </span>
-                    {isLivePaystack && <ExternalLink className="w-4 h-4" aria-hidden="true" />}
-                  </>
+                  )}
+                </button>
+                {!isLivePaystack && (
+                  <p className="text-[11px] text-center text-on-surface-variant">
+                    Not real money — for testing only. Real card, transfer &amp; USSD payments open once Paystack is linked.
+                  </p>
                 )}
-              </button>
+              </div>
             </form>
 
             <div className="md:col-span-5 bg-surface-container rounded-2xl p-5 border border-outline-variant flex flex-col justify-between gap-4">

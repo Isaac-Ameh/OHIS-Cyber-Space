@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { OhisMark } from '../components/OhisMark';
+import { ServiceIcon } from '../components/ServiceIcon';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
 import { calculateClientQuoteEstimate, getServiceDefaults, resolveServiceProposalMode } from '../data/pricing';
@@ -81,6 +82,7 @@ export function RequestSubmissionPage() {
   const {
     services,
     selectedServiceId,
+    requestPreselectedService,
     isLiveBackend,
     workspaceSynced,
     requestHandoff,
@@ -103,19 +105,27 @@ export function RequestSubmissionPage() {
   }, [activeServices]);
 
   const initialDraft = useMemo(() => loadSavedDraft(), []);
+  const hasExplicitService = Boolean(requestHandoff?.serviceId || requestPreselectedService);
 
   const [entryMode, setEntryMode] = useState<'browse' | 'describe'>(
-    requestHandoff?.mode ?? initialDraft?.mode ?? 'browse'
+    requestHandoff?.mode ?? (hasExplicitService ? 'browse' : initialDraft?.mode ?? 'browse')
   );
-  const [step, setStep] = useState<1 | 2>(requestHandoff ? 1 : initialDraft?.step ?? 1);
+  const [step, setStep] = useState<1 | 2>(
+    requestHandoff || hasExplicitService ? 1 : initialDraft?.step ?? 1
+  );
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [showServicePicker, setShowServicePicker] = useState<boolean>(() => !hasExplicitService);
 
   const [serviceId, setServiceId] = useState<string>(() => {
-    const preferred = requestHandoff?.serviceId || initialDraft?.serviceId || selectedServiceId;
+    const preferred =
+      requestHandoff?.serviceId ||
+      (requestPreselectedService ? selectedServiceId : initialDraft?.serviceId || selectedServiceId);
     return activeServices.some((s) => s.id === preferred) ? preferred : activeServices[0].id;
   });
   const [selectedTierId, setSelectedTierId] = useState<string>(
-    () => requestHandoff?.tierId || initialDraft?.tierId || ''
+    () =>
+      requestHandoff?.tierId ||
+      (hasExplicitService ? '' : initialDraft?.tierId || '')
   );
   const [speed, setSpeed] = useState<'Standard' | 'Express'>(
     requestHandoff?.speed ?? initialDraft?.speed ?? 'Standard'
@@ -284,7 +294,7 @@ export function RequestSubmissionPage() {
     [activeServices]
   );
 
-  // Consume one-time handoff from Homepage Search or OhisChatWidget
+  // Consume one-time handoff from Homepage Search, Service Catalogue, Service Details, or OhisChatWidget
   useEffect(() => {
     if (!requestHandoff) return;
     if (requestHandoff.mode === 'describe') {
@@ -295,7 +305,10 @@ export function RequestSubmissionPage() {
         void runOhisAnalysis(requestHandoff.descriptionPrompt, requestHandoff.serviceId);
       }
     } else if (requestHandoff.serviceId) {
+      setEntryMode('browse');
       setServiceId(requestHandoff.serviceId);
+      setSelectedAddonIds([]);
+      setShowServicePicker(false);
     }
     if (requestHandoff.tierId) {
       setSelectedTierId(requestHandoff.tierId);
@@ -306,6 +319,14 @@ export function RequestSubmissionPage() {
     clearRequestHandoff();
   }, [requestHandoff, clearRequestHandoff, runOhisAnalysis]);
 
+  // Keep locked onto the clicked service whenever the user clicks a specific service card/button
+  useEffect(() => {
+    if (!requestPreselectedService || !selectedServiceId) return;
+    if (!activeServices.some((s) => s.id === selectedServiceId)) return;
+    setServiceId(selectedServiceId);
+    setShowServicePicker(false);
+  }, [requestPreselectedService, selectedServiceId, activeServices]);
+
   const handleServiceChange = (nextId: string) => {
     setServiceId(nextId);
     setSelectedAddonIds([]);
@@ -315,6 +336,7 @@ export function RequestSubmissionPage() {
     if (nextSvc && nextSvc.quoteMode !== 'Per-Page' && (nextSvc.perPagePrice ?? 0) === 0) {
       setPageCount(1);
     }
+    setShowServicePicker(false);
   };
 
   const toggleAddon = (id: string) => {
@@ -696,70 +718,136 @@ export function RequestSubmissionPage() {
                   </section>
                 )}
 
-                {/* OPTION 1: BROWSE & SELECT SERVICE */}
+                {/* OPTION 1: FOCUSED SELECTED SERVICE BANNER OR EXPANDED SERVICE PICKER */}
                 {entryMode === 'browse' && (
-                  <section className="bg-white border border-slate-200/90 rounded-2xl p-6 md:p-7 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
-                      <h2 className="font-display text-xl font-bold text-[#0B192C]">
-                        1. Choose Your Service
-                      </h2>
-                      <div className="flex overflow-x-auto sm:flex-wrap gap-1.5 pb-1 sm:pb-0 ohis-no-scrollbar w-full sm:w-auto">
-                        {categories.map((cat) => (
-                          <button
-                            key={cat}
-                            type="button"
-                            onClick={() => setCategoryFilter(cat)}
-                            className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                              categoryFilter === cat
-                                ? 'bg-[#0B192C] text-white'
-                                : 'bg-slate-100 text-slate-600 hover:bg-sky-50 hover:text-[#00668A]'
-                            }`}
-                          >
-                            {cat}
-                          </button>
-                        ))}
+                  showServicePicker ? (
+                    <section className="bg-white border border-slate-200/90 rounded-2xl p-6 md:p-7 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+                        <div className="flex items-center justify-between gap-3 w-full sm:w-auto">
+                          <h2 className="font-display text-xl font-bold text-[#0B192C]">
+                            Choose Your Service
+                          </h2>
+                          {activeService && (
+                            <button
+                              type="button"
+                              onClick={() => setShowServicePicker(false)}
+                              className="text-xs font-semibold text-[#00668A] hover:underline whitespace-nowrap"
+                            >
+                              Keep {activeService.name}
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex overflow-x-auto sm:flex-wrap gap-1.5 pb-1 sm:pb-0 ohis-no-scrollbar w-full sm:w-auto">
+                          {categories.map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setCategoryFilter(cat)}
+                              className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                                categoryFilter === cat
+                                  ? 'bg-[#0B192C] text-white'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-sky-50 hover:text-[#00668A]'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {filteredServices.map((srv) => {
-                        const isSelected = srv.id === activeService.id;
-                        const modeLabel = resolveServiceProposalMode(srv, 'Standard', 1);
-                        return (
-                          <button
-                            key={srv.id}
-                            type="button"
-                            onClick={() => handleServiceChange(srv.id)}
-                            className={`text-left p-4 rounded-xl border transition-all ${
-                              isSelected
-                                ? 'border-[#00668A] bg-[#F0F9FF] ring-2 ring-[#38BDF8]/30'
-                                : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-[#F8FCFF]'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-display text-base font-bold text-[#0B192C] leading-snug">
-                                {srv.name}
-                              </span>
-                              <span className="font-mono text-xs font-semibold text-[#00668A] tabular-nums shrink-0">
-                                {formatNaira(srv.basePrice)}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-600 mt-1 line-clamp-2">
-                              {srv.shortSubtitle}
-                            </p>
-                            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
-                              <span>
-                                {(srv.pricingTiers?.length ?? 0) > 0
-                                  ? `${srv.pricingTiers!.length} packages · ${srv.turnaround}`
-                                  : srv.turnaround}
-                              </span>
-                              <span className="text-[#00668A]">{modeLabel}</span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {filteredServices.map((srv) => {
+                          const isSelected = srv.id === activeService.id;
+                          const modeLabel = resolveServiceProposalMode(srv, 'Standard', 1);
+                          return (
+                            <button
+                              key={srv.id}
+                              type="button"
+                              onClick={() => handleServiceChange(srv.id)}
+                              className={`text-left p-4 rounded-xl border transition-all flex items-start gap-3 ${
+                                isSelected
+                                  ? 'border-[#00668A] bg-[#F0F9FF] ring-2 ring-[#38BDF8]/30'
+                                  : 'border-slate-200 bg-white hover:border-sky-300 hover:bg-[#F8FCFF]'
+                              }`}
+                            >
+                              {srv.imageUrl ? (
+                                <img
+                                  src={srv.imageUrl}
+                                  alt={srv.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-12 h-12 rounded-lg object-cover border border-sky-200 shrink-0"
+                                />
+                              ) : (
+                                <span className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#0B1F3A] text-[#38BDF8] shrink-0">
+                                  <ServiceIcon iconKey={srv.iconKey} className="w-4 h-4" />
+                                </span>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-display text-base font-bold text-[#0B192C] leading-snug">
+                                    {srv.name}
+                                  </span>
+                                  <span className="font-mono text-xs font-semibold text-[#00668A] tabular-nums shrink-0">
+                                    {formatNaira(srv.basePrice)}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                                  {srv.shortSubtitle}
+                                </p>
+                                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
+                                  <span>
+                                    {(srv.pricingTiers?.length ?? 0) > 0
+                                      ? `${srv.pricingTiers!.length} packages · ${srv.turnaround}`
+                                      : srv.turnaround}
+                                  </span>
+                                  <span className="text-[#00668A]">{modeLabel}</span>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ) : (
+                    <section className="bg-white border border-sky-300/90 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_12px_28px_-24px_rgba(11,31,58,0.22)]">
+                      <div className="flex items-start sm:items-center gap-4 min-w-0">
+                        {activeService.imageUrl ? (
+                          <img
+                            src={activeService.imageUrl}
+                            alt={activeService.name}
+                            referrerPolicy="no-referrer"
+                            className="w-16 h-16 rounded-xl object-cover border border-sky-200 shrink-0"
+                          />
+                        ) : (
+                          <span className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-[#0B1F3A] text-[#38BDF8] shrink-0">
+                            <ServiceIcon iconKey={activeService.iconKey} className="w-6 h-6" />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-semibold text-[#0369A1]">
+                            Selected Service · {activeService.category}
+                          </p>
+                          <h2 className="font-display text-xl sm:text-2xl font-bold text-[#0B192C] leading-snug">
+                            {activeService.name}
+                          </h2>
+                          <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">
+                            {activeService.shortSubtitle} ·{' '}
+                            <span className="font-mono font-semibold text-[#00668A] tabular-nums">
+                              From {formatNaira(activeService.basePrice)}
+                            </span>{' '}
+                            · {activeService.turnaround}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowServicePicker(true)}
+                        className="self-start sm:self-center px-3.5 py-2 rounded-lg border border-sky-300 bg-[#F2F9FF] text-xs font-semibold text-[#0B1F3A] hover:border-[#0B1F3A] transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Change Service
+                      </button>
+                    </section>
+                  )
                 )}
 
                 {/* CONFIGURE OPTIONS, BRIEF & DOCUMENTS */}
@@ -768,11 +856,11 @@ export function RequestSubmissionPage() {
                     <div>
                       <h2 className="font-display text-xl font-bold text-[#0B192C]">
                         {entryMode === 'browse'
-                          ? '2. Scope, Timing & Instructions'
+                          ? 'Scope, Instructions & File Upload'
                           : 'Confirm Matched Service & Scope'}
                       </h2>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Selected: <strong className="text-[#0B192C]">{activeService.name}</strong>
+                        For: <strong className="text-[#0B192C]">{activeService.name}</strong>
                       </p>
                     </div>
                     {entryMode === 'describe' && (

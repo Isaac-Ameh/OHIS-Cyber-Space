@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Headset,
   LayoutDashboard,
+  Mail,
   Menu,
   MessageSquare,
   Phone,
@@ -19,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAppAuth } from '../context/AuthBridge';
-import { buildWhatsAppSupportUrl } from '../data/pricing';
+import { buildWhatsAppSupportUrl, SUPPORT_EMAIL } from '../data/pricing';
 import { ASSETS } from '../data/seed';
 import type { RouteName } from '../data/types';
 import { BrandLogo } from './BrandLogo';
@@ -188,6 +189,14 @@ export function PortalLayout({ title, children }: PortalLayoutProps) {
         >
           <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>WhatsApp Support (0911 338 0413)</span>
+        </a>
+
+        <a
+          href={`mailto:${SUPPORT_EMAIL}`}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-medium text-sky-200/85 hover:bg-white/10 hover:text-white transition-colors"
+        >
+          <Mail className="w-3.5 h-3.5 shrink-0 text-sky-300/80" aria-hidden="true" />
+          <span className="truncate">{SUPPORT_EMAIL}</span>
         </a>
 
         <button
