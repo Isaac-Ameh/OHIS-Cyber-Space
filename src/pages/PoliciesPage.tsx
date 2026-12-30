@@ -48,12 +48,39 @@ const POLICY_SECTIONS = [
 ];
 
 export function PoliciesPage() {
-  const { navigate, openContactSupport } = useApp();
+  const { navigate, openContactSupport, legalDocuments } = useApp();
 
   return (
     <PublicLayout>
       <section className="bg-gradient-to-b from-[#CBE7FD] to-[#DFF2FE] border-b border-sky-300/80 py-16 sm:py-20">
-        <div className="max-w-5xl mx-auto px-5 sm:px-8 space-y-4">
+        <div className="max-w-5xl mx-auto px-5 sm:px-8 space-y-5">
+          <nav
+            aria-label="Legal documents"
+            className="flex flex-wrap items-center gap-2 border-b border-sky-300/70 pb-4"
+          >
+            <button
+              type="button"
+              onClick={() => navigate('privacy')}
+              className="px-3.5 py-2 rounded-[10px] text-xs sm:text-sm font-semibold bg-white/80 text-[#0B1F3A] border border-sky-300/80 hover:border-[#0369A1] hover:text-[#0369A1] transition-colors"
+            >
+              Privacy Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('terms')}
+              className="px-3.5 py-2 rounded-[10px] text-xs sm:text-sm font-semibold bg-white/80 text-[#0B1F3A] border border-sky-300/80 hover:border-[#0369A1] hover:text-[#0369A1] transition-colors"
+            >
+              Terms of Service
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('policies')}
+              className="px-3.5 py-2 rounded-[10px] text-xs sm:text-sm font-semibold bg-[#0B1F3A] text-white"
+            >
+              Service Standards
+            </button>
+          </nav>
+
           <p className="text-xs font-semibold tracking-[0.16em] text-[#0369A1]">
             Policies &amp; Service Standards
           </p>
@@ -103,10 +130,10 @@ export function PoliciesPage() {
           <p>
             Have a specific policy or confidentiality question? Email{' '}
             <a
-              href="mailto:support@ohiscyberspace.com"
+              href={`mailto:${legalDocuments.privacy.contactEmail}`}
               className="font-medium text-[#0369A1] hover:underline"
             >
-              support@ohiscyberspace.com
+              {legalDocuments.privacy.contactEmail}
             </a>
             .
           </p>

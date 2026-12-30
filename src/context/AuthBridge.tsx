@@ -68,6 +68,29 @@ function cleanPubKey(raw: string | undefined): string {
   return val.startsWith('pk_') && !val.includes('...') ? val : '';
 }
 
+function decodeClerkKeyAllowedRootDomain(pubKey: string): string | null {
+  if (!pubKey.startsWith('pk_live_')) return null;
+  try {
+    const encoded = pubKey.slice('pk_live_'.length);
+    const decoded = atob(encoded).replace(/\$$/, '').trim().toLowerCase();
+    if (!decoded || !decoded.includes('.')) return null;
+    // Production Frontend API host is typically "clerk.<domain>"
+    return decoded.startsWith('clerk.') ? decoded.slice('clerk.'.length) : decoded;
+  } catch {
+    return null;
+  }
+}
+
+function isClerkKeyAllowedOnCurrentHost(pubKey: string): boolean {
+  if (!pubKey) return false;
+  if (!pubKey.startsWith('pk_live_')) return true;
+  if (typeof window === 'undefined') return true;
+  const allowedRoot = decodeClerkKeyAllowedRootDomain(pubKey);
+  if (!allowedRoot) return true;
+  const currentHost = window.location.hostname.trim().toLowerCase();
+  return currentHost === allowedRoot || currentHost.endsWith(`.${allowedRoot}`);
+}
+
 function ClerkAuthModal({
   mode,
   onSwitchMode,
@@ -202,9 +225,10 @@ function ClerkConnectedBridge({
 }
 
 export function AuthBridgeProvider({ children }: { children: React.ReactNode }) {
-  const initialValidKey = cleanPubKey(
+  const rawInitialKey = cleanPubKey(
     import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
   );
+  const initialValidKey = isClerkKeyAllowedOnCurrentHost(rawInitialKey) ? rawInitialKey : '';
 
   const [config, setConfig] = useState<RuntimeConfig>({
     loaded: false,
@@ -235,10 +259,12 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
             if (active) setConfig((prev) => ({ ...prev, loaded: true }));
             return;
           }
-          const key = cleanPubKey(data.clerkPublishableKey) || initialValidKey;
+          const candidateKey = cleanPubKey(data.clerkPublishableKey) || rawInitialKey;
+          const allowedOnHost = isClerkKeyAllowedOnCurrentHost(candidateKey);
+          const key = allowedOnHost ? candidateKey : '';
           setConfig({
             loaded: true,
-            clerkConfigured: Boolean(data.clerkConfigured && key),
+            clerkConfigured: Boolean(data.clerkConfigured && key && allowedOnHost),
             clerkHealth: data.clerkHealth ?? null,
             supabaseConfigured: Boolean(data.supabaseConfigured),
             paystackConfigured: Boolean(data.paystackConfigured),
@@ -253,7 +279,7 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     return () => {
       active = false;
     };
-  }, [initialValidKey]);
+  }, [rawInitialKey]);
 
   const fallbackValue = useMemo<AppAuthContextValue>(
     () => ({
@@ -280,7 +306,11 @@ export function AuthBridgeProvider({ children }: { children: React.ReactNode }) 
     ]
   );
 
-  if (config.clerkConfigured && config.clerkPublishableKey) {
+  if (
+    config.clerkConfigured &&
+    config.clerkPublishableKey &&
+    isClerkKeyAllowedOnCurrentHost(config.clerkPublishableKey)
+  ) {
     return (
       <ClerkProvider
         publishableKey={config.clerkPublishableKey}

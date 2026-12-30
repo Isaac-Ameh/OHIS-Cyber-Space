@@ -444,6 +444,16 @@ export async function requireAuth(req: AuthedRequest, res: Response, next: NextF
     const status = (err as { status?: number })?.status;
     const reason = (err as { reason?: string })?.reason;
     const msg = err instanceof Error ? err.message : 'Authentication failed.';
+
+    if (reason === 'jwk-kid-mismatch' || msg.includes('jwk-kid-mismatch')) {
+      res.clearCookie('__session', { path: '/' });
+      res.status(401).json({
+        error: 'Your previous session expired after a security update. Please sign in again.',
+        code: 'session_rotated',
+      });
+      return;
+    }
+
     console.warn('[Clerk requireAuth Error]', reason || status || 'unknown', msg);
 
     if (msg.includes('Database schema is not initialized')) {

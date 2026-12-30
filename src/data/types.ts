@@ -5,6 +5,8 @@ export type RouteName =
   | 'how-it-works'
   | 'about'
   | 'policies'
+  | 'privacy'
+  | 'terms'
   | 'contact-support'
   | 'request'
   | 'customer-dashboard'
@@ -14,6 +16,27 @@ export type RouteName =
   | 'payments'
   | 'messaging'
   | 'admin-dashboard';
+
+export interface LegalSection {
+  id: string;
+  heading: string;
+  body: string;
+}
+
+export interface LegalDocumentContent {
+  title: string;
+  subtitle: string;
+  effectiveDate: string;
+  contactEmail: string;
+  contactPhone: string;
+  sections: LegalSection[];
+}
+
+export interface LegalDocumentsBundle {
+  privacy: LegalDocumentContent;
+  terms: LegalDocumentContent;
+  updatedAt?: string;
+}
 
 export type ServiceCategory = string;
 

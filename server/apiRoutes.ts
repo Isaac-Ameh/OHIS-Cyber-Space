@@ -173,6 +173,79 @@ interface BrandLogoCache {
 let brandLogoCache: BrandLogoCache | null = null;
 const BRAND_LOGO_CACHE_TTL_MS = 60_000;
 
+// Legal documents storage path & in-memory cache (zero SQL migration required)
+const LEGAL_DOCS_STORAGE_PATH = 'legal/legal-documents.json';
+interface LegalDocsCache {
+  checkedAt: number;
+  documents: Record<string, unknown> | null;
+}
+let legalDocsCache: LegalDocsCache | null = null;
+const LEGAL_DOCS_CACHE_TTL_MS = 60_000;
+
+async function loadLegalDocumentsFromStorage(): Promise<Record<string, unknown> | null> {
+  const now = Date.now();
+  if (legalDocsCache && now - legalDocsCache.checkedAt < LEGAL_DOCS_CACHE_TTL_MS) {
+    return legalDocsCache.documents;
+  }
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    legalDocsCache = { checkedAt: now, documents: null };
+    return null;
+  }
+  try {
+    const { data, error } = await supabase.storage
+      .from(ORDER_DOCUMENTS_BUCKET)
+      .download(LEGAL_DOCS_STORAGE_PATH);
+    if (error || !data) {
+      legalDocsCache = { checkedAt: now, documents: null };
+      return null;
+    }
+    const text = await data.text();
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    legalDocsCache = { checkedAt: now, documents: parsed };
+    return parsed;
+  } catch {
+    legalDocsCache = { checkedAt: now, documents: null };
+    return null;
+  }
+}
+
+function sanitizeIncomingLegalDoc(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : '';
+  const subtitle = typeof obj.subtitle === 'string' ? obj.subtitle.trim().slice(0, 500) : '';
+  const effectiveDate =
+    typeof obj.effectiveDate === 'string' ? obj.effectiveDate.trim().slice(0, 60) : '';
+  const contactEmail =
+    typeof obj.contactEmail === 'string' ? obj.contactEmail.trim().slice(0, 120) : '';
+  const contactPhone =
+    typeof obj.contactPhone === 'string' ? obj.contactPhone.trim().slice(0, 120) : '';
+  const rawSections = Array.isArray(obj.sections) ? obj.sections : [];
+  const sections = rawSections
+    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+    .map((s, idx) => ({
+      id:
+        typeof s.id === 'string' && s.id.trim()
+          ? s.id.trim().slice(0, 60)
+          : `sec-${idx + 1}`,
+      heading: typeof s.heading === 'string' ? s.heading.trim().slice(0, 200) : '',
+      body: typeof s.body === 'string' ? s.body.trim().slice(0, 8000) : '',
+    }))
+    .filter((s) => s.heading.length > 0 && s.body.length > 0)
+    .slice(0, 30);
+
+  if (!title || sections.length === 0) return null;
+  return {
+    title,
+    subtitle,
+    effectiveDate,
+    contactEmail,
+    contactPhone,
+    sections,
+  };
+}
+
 function detectImageMimeFromMagicBytes(buf: Buffer): string | null {
   if (buf.length < 12) return null;
   // PNG: 89 50 4E 47 0D 0A 1A 0A
@@ -5102,6 +5175,89 @@ export function createApiRouter(): Router {
       } catch (err) {
         console.error('[DELETE admin/branding/logo Error]', err);
         res.status(500).json({ error: 'Could not remove the brand logo.' });
+      }
+    }
+  );
+
+  // ============================================================================
+  // Legal Documents (Privacy Policy & Terms of Service — Public read + Owner edit)
+  // ============================================================================
+  router.get('/legal-documents', async (_req, res) => {
+    const documents = await loadLegalDocumentsFromStorage();
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json({
+      custom: Boolean(documents),
+      documents,
+    });
+  });
+
+  router.put(
+    '/admin/legal-documents',
+    requireAuth,
+    requireOwnerOnly,
+    async (req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const privacy = sanitizeIncomingLegalDoc(body.privacy);
+      const terms = sanitizeIncomingLegalDoc(body.terms);
+
+      if (!privacy || !terms) {
+        res.status(400).json({
+          error:
+            'Both Privacy Policy and Terms of Service must include a title and at least one non-empty section.',
+        });
+        return;
+      }
+
+      const payload: Record<string, unknown> = {
+        privacy,
+        terms,
+        updatedAt: new Date().toISOString(),
+        updatedBy: req.authProfile?.email || 'owner',
+      };
+
+      try {
+        const buffer = Buffer.from(JSON.stringify(payload, null, 2), 'utf-8');
+        const { error: uploadErr } = await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .upload(LEGAL_DOCS_STORAGE_PATH, buffer, {
+            contentType: 'application/json',
+            upsert: true,
+          });
+        if (uploadErr) throw uploadErr;
+
+        legalDocsCache = { checkedAt: Date.now(), documents: payload };
+        res.json({ ok: true, documents: payload });
+      } catch (err) {
+        console.error('[PUT admin/legal-documents Error]', err);
+        res.status(500).json({
+          error:
+            'Could not save legal documents to storage. Ensure the order-documents bucket exists in Supabase.',
+        });
+      }
+    }
+  );
+
+  router.delete(
+    '/admin/legal-documents',
+    requireAuth,
+    requireOwnerOnly,
+    async (_req: AuthedRequest, res) => {
+      const supabase = requireSupabase(res);
+      if (!supabase) return;
+
+      try {
+        await supabase.storage
+          .from(ORDER_DOCUMENTS_BUCKET)
+          .remove([LEGAL_DOCS_STORAGE_PATH]);
+
+        legalDocsCache = { checkedAt: Date.now(), documents: null };
+        res.json({ ok: true, documents: null });
+      } catch (err) {
+        console.error('[DELETE admin/legal-documents Error]', err);
+        res.status(500).json({ error: 'Could not reset legal documents.' });
       }
     }
   );

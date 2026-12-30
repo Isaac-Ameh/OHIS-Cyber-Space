@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { BrandLogoManagerCard } from '../components/admin/BrandLogoManagerCard';
+import { LegalDocumentsManagerCard } from '../components/admin/LegalDocumentsManagerCard';
 import { BulkImportModal } from '../components/admin/BulkImportModal';
 import { CatalogueStudio } from '../components/admin/CatalogueStudio';
 import { CategoryEditorModal } from '../components/admin/CategoryEditorModal';
@@ -98,8 +99,8 @@ const TAB_TITLES: Record<AdminTab, { title: string; subtitle: string }> = {
     subtitle: 'Revenue, outstanding balances, popular services, and live business activity',
   },
   team: {
-    title: 'Brand & Team',
-    subtitle: 'Website logo upload, owner & staff permissions, and client account handover',
+    title: 'Brand, Legal & Team',
+    subtitle: 'Website logo, Privacy Policy & Terms of Service, and owner & staff permissions',
   },
 };
 
@@ -2306,6 +2307,7 @@ export function AdminDashboardPage() {
           {activeTab === 'team' && (
             <div className="space-y-6">
               <BrandLogoManagerCard />
+              <LegalDocumentsManagerCard />
 
               {/* Owner-Only: Add Staff Member by Email & Specialties */}
               {isOwnerUser && (

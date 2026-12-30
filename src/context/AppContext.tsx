@@ -23,6 +23,7 @@ import type {
   ChatMessage,
   CustomerSummary,
   EscalationItem,
+  LegalDocumentsBundle,
   MessageThread,
   OrderFile,
   OrderItem,
@@ -39,6 +40,7 @@ import type {
   UserRole,
 } from '../data/types';
 import { ORDER_STAGES } from '../data/types';
+import { DEFAULT_LEGAL_DOCUMENTS, sanitizeLegalDocumentsBundle } from '../data/legalDefaults';
 import { calculateClientQuoteEstimate } from '../data/pricing';
 import { useAppAuth } from './AuthBridge';
 
@@ -91,6 +93,7 @@ interface AppContextValue extends PersistedState {
   backendError: string | null;
   brandLogoUrl: string | null;
   brandLogoFileName: string | null;
+  legalDocuments: LegalDocumentsBundle;
   refreshWorkspace: (silent?: boolean) => Promise<void>;
   openPortal: () => void;
   enterOwnerCustomerView: () => void;
@@ -204,6 +207,10 @@ interface AppContextValue extends PersistedState {
   adminRevokeStaffInvite: (inviteId: string) => Promise<boolean>;
   adminUploadBrandLogo: (file: File) => Promise<{ ok: boolean; error?: string }>;
   adminRemoveBrandLogo: () => Promise<boolean>;
+  adminSaveLegalDocuments: (
+    docs: LegalDocumentsBundle
+  ) => Promise<{ ok: boolean; error?: string }>;
+  adminResetLegalDocuments: () => Promise<boolean>;
   resetDemoData: () => void;
 }
 
@@ -214,6 +221,8 @@ const VALID_ROUTES: RouteName[] = [
   'how-it-works',
   'about',
   'policies',
+  'privacy',
+  'terms',
   'contact-support',
   'request',
   'customer-dashboard',
@@ -309,10 +318,22 @@ const ROUTE_SEO_META: Record<
     canonicalPath: '/contact-support',
   },
   policies: {
-    title: 'Policies, Privacy & Turnaround — OHIS Cyber Space',
+    title: 'Policies & Service Standards — OHIS Cyber Space',
     description:
       'Read OHIS Cyber Space policies on data privacy, transparent quotations, revision coverage, and secure Paystack payments.',
     canonicalPath: '/policies',
+  },
+  privacy: {
+    title: 'Privacy Policy — OHIS Cyber Space',
+    description:
+      'Learn how OHIS Cyber Space collects, uses, protects, and deletes customer data and uploaded documents under the Nigeria Data Protection Act (NDPA) 2023.',
+    canonicalPath: '/privacy',
+  },
+  terms: {
+    title: 'Terms of Service — OHIS Cyber Space',
+    description:
+      'Review the official OHIS Cyber Space Terms of Service covering quotations, Paystack payments, deposits, revisions, cancellations, refunds, and delivery.',
+    canonicalPath: '/terms',
   },
   request: {
     title: 'Start a Service Request — OHIS Cyber Space',
@@ -367,6 +388,9 @@ const ROUTE_SEO_META: Record<
 const PATH_ROUTE_ALIASES: Record<string, RouteName> = {
   services: 'catalogue',
   contact: 'contact-support',
+  'privacy-policy': 'privacy',
+  'terms-of-service': 'terms',
+  tos: 'terms',
 };
 
 function parseRouteFromHash(): RouteName {
@@ -465,6 +489,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   });
   const [brandLogoFileName, setBrandLogoFileName] = useState<string | null>(null);
+  const [legalDocuments, setLegalDocuments] = useState<LegalDocumentsBundle>(() => {
+    try {
+      const saved = window.localStorage.getItem('ohis_legal_documents_v1');
+      if (saved) return sanitizeLegalDocumentsBundle(JSON.parse(saved));
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_LEGAL_DOCUMENTS;
+  });
   const autoRoutedUserRef = useRef<string | null>(null);
   const threadsRef = useRef<MessageThread[]>(state.threads);
   threadsRef.current = state.threads;
@@ -574,6 +607,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {
         // Keep current logo state on transient error
+      });
+    return () => {
+      active = false;
+    };
+  }, [supabaseConfigured]);
+
+  // Public live Legal Documents fetch (Privacy Policy & Terms of Service)
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    let active = true;
+    fetch('/api/legal-documents')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { custom?: boolean; documents?: unknown } | null) => {
+        if (!active || !data) return;
+        if (data.documents) {
+          setLegalDocuments(sanitizeLegalDocumentsBundle(data.documents));
+        } else {
+          setLegalDocuments(DEFAULT_LEGAL_DOCUMENTS);
+        }
+      })
+      .catch(() => {
+        // Keep default legal documents on transient error
       });
     return () => {
       active = false;
@@ -3076,6 +3131,67 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, [isLiveBackend, authFetch, showToast]);
 
+  const adminSaveLegalDocuments: AppContextValue['adminSaveLegalDocuments'] = useCallback(
+    async (docs) => {
+      const sanitized = sanitizeLegalDocumentsBundle({
+        ...docs,
+        updatedAt: new Date().toISOString(),
+      });
+      if (isLiveBackend) {
+        try {
+          const data = (await authFetch('/api/admin/legal-documents', {
+            method: 'PUT',
+            body: JSON.stringify(sanitized),
+          })) as { ok?: boolean; documents?: unknown };
+          setLegalDocuments(sanitizeLegalDocumentsBundle(data.documents || sanitized));
+          showToast('Privacy Policy & Terms of Service published live.', 'success');
+          return { ok: true };
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : 'Could not save legal documents.';
+          showToast(msg, 'warning');
+          return { ok: false, error: msg };
+        }
+      }
+
+      try {
+        window.localStorage.setItem('ohis_legal_documents_v1', JSON.stringify(sanitized));
+      } catch {
+        // ignore quota error
+      }
+      setLegalDocuments(sanitized);
+      showToast('Privacy Policy & Terms of Service saved.', 'success');
+      return { ok: true };
+    },
+    [isLiveBackend, authFetch, showToast]
+  );
+
+  const adminResetLegalDocuments: AppContextValue['adminResetLegalDocuments'] =
+    useCallback(async () => {
+      if (isLiveBackend) {
+        try {
+          await authFetch('/api/admin/legal-documents', { method: 'DELETE' });
+          setLegalDocuments(DEFAULT_LEGAL_DOCUMENTS);
+          showToast('Legal pages restored to the default OHIS Cyber Space templates.', 'info');
+          return true;
+        } catch (err) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not reset legal documents.',
+            'warning'
+          );
+          return false;
+        }
+      }
+      try {
+        window.localStorage.removeItem('ohis_legal_documents_v1');
+      } catch {
+        // ignore
+      }
+      setLegalDocuments(DEFAULT_LEGAL_DOCUMENTS);
+      showToast('Legal pages restored to the default OHIS Cyber Space templates.', 'info');
+      return true;
+    }, [isLiveBackend, authFetch, showToast]);
+
   const resetDemoData = useCallback(() => {
     const fresh: PersistedState = {
       categories: CATEGORY_SUMMARIES,
@@ -3128,8 +3244,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return [
       {
         clerkUserId: 'preview-owner-1',
-        fullName: currentUserProfile?.fullName || 'OHIS Cyber Space Owner',
-        email: currentUserProfile?.email || 'mularn622@gmail.com',
+        fullName: 'OHIS Cyber Space Owner',
+        email: 'ohisemmy14@gmail.com',
         role: 'owner',
         specialties: localTeamSpecialties['preview-owner-1'] ?? ['All Services'],
         isProtectedOwner: true,
@@ -3137,12 +3253,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       {
         clerkUserId: 'preview-owner-2',
-        fullName: 'OHIS Cyber Space Co-Owner',
-        email: 'ohisemmy14@gmail.com',
+        fullName: currentUserProfile?.fullName || 'Co-Admin',
+        email: currentUserProfile?.email || 'mularn622@gmail.com',
         role: 'owner',
         specialties: localTeamSpecialties['preview-owner-2'] ?? ['All Services'],
-        isProtectedOwner: true,
-        joinedAt: 'Primary Owner',
+        isProtectedOwner: false,
+        joinedAt: 'Admin',
       },
       {
         clerkUserId: 'preview-staff-1',
@@ -3230,6 +3346,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     backendError,
     brandLogoUrl,
     brandLogoFileName,
+    legalDocuments,
     refreshWorkspace,
     openPortal,
     enterOwnerCustomerView,
@@ -3284,6 +3401,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminRevokeStaffInvite,
     adminUploadBrandLogo,
     adminRemoveBrandLogo,
+    adminSaveLegalDocuments,
+    adminResetLegalDocuments,
     resetDemoData,
   };
 

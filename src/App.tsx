@@ -12,6 +12,8 @@ import { HomePage } from './pages/HomePage';
 import { HowItWorksPage } from './pages/HowItWorksPage';
 import { AboutPage } from './pages/AboutPage';
 import { PoliciesPage } from './pages/PoliciesPage';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
+import { TermsOfServicePage } from './pages/TermsOfServicePage';
 import { ContactSupportPage } from './pages/ContactSupportPage';
 import { ServiceCataloguePage } from './pages/ServiceCataloguePage';
 import { ServiceDetailsPage } from './pages/ServiceDetailsPage';
@@ -39,6 +41,10 @@ function AppRouter() {
         return <AboutPage />;
       case 'policies':
         return <PoliciesPage />;
+      case 'privacy':
+        return <PrivacyPolicyPage />;
+      case 'terms':
+        return <TermsOfServicePage />;
       case 'contact-support':
         return <ContactSupportPage />;
       case 'request':

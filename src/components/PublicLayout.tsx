@@ -325,13 +325,40 @@ export function PublicFooter() {
                 </button>
               </li>
               <li>
-                <button
-                  type="button"
-                  onClick={() => navigate('policies')}
+                <a
+                  href="/privacy"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('privacy');
+                  }}
                   className="text-slate-200 hover:text-white transition-colors"
                 >
-                  Policies &amp; Terms
-                </button>
+                  Privacy Policy
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/terms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('terms');
+                  }}
+                  className="text-slate-200 hover:text-white transition-colors"
+                >
+                  Terms of Service
+                </a>
+              </li>
+              <li>
+                <a
+                  href="/policies"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate('policies');
+                  }}
+                  className="text-slate-200 hover:text-white transition-colors"
+                >
+                  Service Standards
+                </a>
               </li>
             </ul>
           </div>
@@ -352,10 +379,10 @@ export function PublicFooter() {
               <div className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-[#7DD3FC] shrink-0" aria-hidden="true" />
                 <a
-                  href="mailto:support@ohiscyberspace.com"
+                  href="mailto:ohisemmy14@gmail.com"
                   className="text-slate-200 hover:text-white transition-colors break-all"
                 >
-                  support@ohiscyberspace.com
+                  ohisemmy14@gmail.com
                 </a>
               </div>
               <div className="pt-2 flex items-center gap-2 text-xs text-slate-400">
@@ -369,7 +396,29 @@ export function PublicFooter() {
         {/* Bottom Copyright Bar */}
         <div className="mt-14 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
           <p>© 2026 OHIS Cyber Space. All rights reserved.</p>
-          <p>Online Digital Services · Study. Work. Achieve.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('privacy');
+              }}
+              className="hover:text-sky-200 transition-colors"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('terms');
+              }}
+              className="hover:text-sky-200 transition-colors"
+            >
+              Terms of Service
+            </a>
+            <span>Online Digital Services · Study. Work. Achieve.</span>
+          </div>
         </div>
       </div>
     </footer>
