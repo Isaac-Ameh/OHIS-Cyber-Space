@@ -243,7 +243,7 @@ async function saveServiceImageMapping(serviceId: string, imageUrl: string): Pro
   const { error } = await supabase.storage
     .from(ORDER_DOCUMENTS_BUCKET)
     .upload(SERVICE_IMAGES_STORAGE_PATH, buffer, {
-      contentType: 'application/json',
+      contentType: 'text/plain',
       upsert: true,
     });
   if (error) throw error;
@@ -323,7 +323,7 @@ async function saveCustomerReviewsToStorage(reviews: StoredCustomerReview[]): Pr
   const { error } = await supabase.storage
     .from(ORDER_DOCUMENTS_BUCKET)
     .upload(REVIEWS_STORAGE_PATH, buffer, {
-      contentType: 'application/json',
+      contentType: 'text/plain',
       upsert: true,
     });
   if (error) throw error;
@@ -1029,22 +1029,26 @@ export function createApiRouter(): Router {
           })),
       }));
 
-      const receipts = paymentRows.map((p) => ({
-        ref: String(p.ref),
-        orderId: String(p.order_id),
-        customerId: p.customer_id ? String(p.customer_id) : undefined,
-        quoteId: p.quotation_id ? String(p.quotation_id) : undefined,
-        serviceTitle: String(p.service_title),
-        method: String(p.method),
-        provider: p.provider === 'paystack' ? ('paystack' as const) : ('manual' as const),
-        paymentType:
-          p.payment_type === 'deposit' || p.payment_type === 'balance'
-            ? (p.payment_type as 'deposit' | 'balance')
-            : ('full' as const),
-        amount: Number(p.amount),
-        status: 'Confirmed' as const,
-        date: formatTimestampLabel(p.created_at),
-      }));
+      const receipts = paymentRows.map((p) => {
+        const refStr = String(p.ref);
+        const isLiveProvider = p.provider === 'paystack' && !refStr.startsWith('DEMO-');
+        return {
+          ref: refStr,
+          orderId: String(p.order_id),
+          customerId: p.customer_id ? String(p.customer_id) : undefined,
+          quoteId: p.quotation_id ? String(p.quotation_id) : undefined,
+          serviceTitle: String(p.service_title),
+          method: isLiveProvider ? String(p.method) : 'Demo Payment (Test Mode)',
+          provider: isLiveProvider ? ('paystack' as const) : ('manual' as const),
+          paymentType:
+            p.payment_type === 'deposit' || p.payment_type === 'balance'
+              ? (p.payment_type as 'deposit' | 'balance')
+              : ('full' as const),
+          amount: Number(p.amount),
+          status: 'Confirmed' as const,
+          date: formatTimestampLabel(p.created_at),
+        };
+      });
 
       const threads = threadRows.map((t) => ({
         id: String(t.id),
@@ -1981,16 +1985,17 @@ export function createApiRouter(): Router {
         }
       }
 
-      const reference = `PSK-${Date.now().toString().slice(-6)}${crypto.randomInt(100, 999)}`;
       const paystackKey = process.env.PAYSTACK_SECRET_KEY?.trim();
+      const usingLivePaystack = Boolean(isPaystackConfigured() && paystackKey);
+      const reference = `${usingLivePaystack ? 'PSK' : 'DEMO'}-${Date.now().toString().slice(-6)}${crypto.randomInt(100, 999)}`;
 
-      if (!isPaystackConfigured() || !paystackKey) {
+      if (!usingLivePaystack || !paystackKey) {
         res.json({
           mode: 'simulated',
           reference,
           amount: authoritativeAmount,
           paymentType: resolvedType,
-          method,
+          method: 'Demo Payment (Test Mode)',
         });
         return;
       }
@@ -2310,16 +2315,18 @@ export function createApiRouter(): Router {
         .eq('ref', reference)
         .maybeSingle();
       if (existingPay) {
+        const refStr = String(existingPay.ref);
+        const isLiveProvider = existingPay.provider === 'paystack' && !refStr.startsWith('DEMO-');
         res.json({
           ok: true,
           alreadyRecorded: true,
           receipt: {
-            ref: String(existingPay.ref),
+            ref: refStr,
             orderId: String(existingPay.order_id),
             quoteId: existingPay.quotation_id ? String(existingPay.quotation_id) : undefined,
             serviceTitle: String(existingPay.service_title),
-            method: String(existingPay.method),
-            provider: existingPay.provider === 'paystack' ? 'paystack' : 'manual',
+            method: isLiveProvider ? String(existingPay.method) : 'Demo Payment (Test Mode)',
+            provider: isLiveProvider ? 'paystack' : 'manual',
             paymentType: existingPay.payment_type || 'full',
             amount: Number(existingPay.amount),
             status: 'Confirmed',
@@ -2397,6 +2404,7 @@ export function createApiRouter(): Router {
         }
       }
 
+      const dbSafeMethod = usingLivePaystack ? method : 'Paystack Card';
       const recordedMethod = usingLivePaystack ? method : 'Demo Payment (Test Mode)';
       const newPaidAmount = Math.min(totalAmount, alreadyPaid + verifiedAmount);
       const isFullyPaid = newPaidAmount >= totalAmount;
@@ -2407,7 +2415,7 @@ export function createApiRouter(): Router {
         quotation_id: quoteId ?? null,
         customer_id: order.customer_id,
         service_title: order.service_title,
-        method: recordedMethod,
+        method: dbSafeMethod,
         amount: verifiedAmount,
         status: 'Confirmed',
       };
@@ -5324,7 +5332,7 @@ export function createApiRouter(): Router {
         const { error: metaErr } = await supabase.storage
           .from(ORDER_DOCUMENTS_BUCKET)
           .upload(BRAND_LOGO_META_PATH, metaPayload, {
-            contentType: 'application/json',
+            contentType: 'text/plain',
             upsert: true,
           });
         if (metaErr) throw metaErr;
@@ -5428,7 +5436,7 @@ export function createApiRouter(): Router {
         const { error: uploadErr } = await supabase.storage
           .from(ORDER_DOCUMENTS_BUCKET)
           .upload(LEGAL_DOCS_STORAGE_PATH, buffer, {
-            contentType: 'application/json',
+            contentType: 'text/plain',
             upsert: true,
           });
         if (uploadErr) throw uploadErr;
